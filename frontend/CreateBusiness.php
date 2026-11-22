@@ -65,7 +65,7 @@ $currentUsername = htmlspecialchars((string)($_SESSION['username'] ?? 'User'));
     </div>
 
     <div class="ui-card shadow-sm p-4">
-        <div id="alertBox" class="alert alert-danger py-2 px-3 d-none" style="font-size:0.82rem;"></div>
+        <div id="alertBox" class="alert alert-danger py-2 px-3 d-none" role="alert" style="font-size:0.82rem;"></div>
         <noscript>
             <div class="alert alert-warning py-2 px-3" style="font-size:0.82rem;">
                 JavaScript is required to create a business.
@@ -81,7 +81,7 @@ $currentUsername = htmlspecialchars((string)($_SESSION['username'] ?? 'User'));
                 <div class="input-group">
                     <span class="input-group-text bg-white border-end-0"><i class="fa-solid fa-store"></i></span>
                     <input type="text" name="name" id="businessName" class="form-control ui-input border-start-0"
-                           placeholder="e.g. School Supplies near at BSU" maxlength="255" required autofocus>
+                           placeholder="e.g. School Supplies near at BSU" maxlength="255" autocomplete="organization" required autofocus>
                 </div>
             </div>
 

@@ -133,6 +133,22 @@ function validate_password(string $password, string $username = ''): ?string {
     return null;
 }
 
+function validate_email(string $email): ?string {
+    if ($email === '') {
+        return null;
+    }
+    if (strlen($email) > 254) {
+        return 'Email must be at most 254 characters.';
+    }
+    if (preg_match('/[\r\n]/', $email)) {
+        return 'Enter a valid email address.';
+    }
+    if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+        return 'Enter a valid email address.';
+    }
+    return null;
+}
+
 function like_escape(string $value): string {
     return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
 }
@@ -537,7 +553,7 @@ function switch_user_business(PDO $pdo, int $businessId): array {
 
 function authenticate_credentials(PDO $pdo, string $username, string $password): array {
     $stmt = $pdo->prepare("
-        SELECT id, username, password_hash, is_active, must_change_password
+        SELECT id, username, email, password_hash, is_active, must_change_password
         FROM users
         WHERE username = ?
         LIMIT 1
@@ -598,8 +614,23 @@ function is_login_rate_limited(PDO $pdo, string $username): bool {
     return $usernameFailures >= 5 || $ipFailures >= 20;
 }
 
+function recent_attempt_count(PDO $pdo, string $action, string $ip, int $seconds): int {
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM auth_attempts
+        WHERE action = ? AND ip_address = ? AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)
+    ");
+    $stmt->bindValue(1, $action, PDO::PARAM_STR);
+    $stmt->bindValue(2, $ip, PDO::PARAM_STR);
+    $stmt->bindValue(3, $seconds, PDO::PARAM_INT);
+    $stmt->execute();
+    return (int)$stmt->fetchColumn();
+}
+
 function is_register_rate_limited(PDO $pdo): bool {
-    return recent_failure_count($pdo, 'register', '', 3600, client_ip()) >= 5;
+    // Count every attempt, not just failures: otherwise a script could keep
+    // creating accounts forever as long as each registration succeeds.
+    return recent_attempt_count($pdo, 'register', client_ip(), 3600) >= 5;
 }
 
 function record_auth_attempt(PDO $pdo, string $action, string $username, bool $success): void {

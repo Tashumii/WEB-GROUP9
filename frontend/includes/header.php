@@ -37,14 +37,14 @@ $initials    = htmlspecialchars(strtoupper(substr($currentUserRaw, 0, 2)));
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet">
 
   <!-- custom css -->
-  <link href="css/style.css" rel="stylesheet">
+  <link href="css/style.css?v=<?= (int)@filemtime(__DIR__ . '/../css/style.css') ?>" rel="stylesheet">
   <script>
   (function(){try{var mq991=window.matchMedia('(max-width:991.98px)');var mq1199=window.matchMedia('(max-width:1199.98px)');if(!mq991.matches){var stored=null;try{stored=localStorage.getItem('st-sidebar-collapsed');}catch(e){} var auto=mq1199.matches; if(auto||stored==='1'){document.documentElement.classList.add('sidebar-collapsed');}}}catch(e){}})();
   </script>
 </head>
 <body class="dashboard-layout">
   <a class="skip-link" href="#main-content">Skip to main content</a>
-  <script src="js/script.js"></script>
+  <script src="js/script.js?v=<?= (int)@filemtime(__DIR__ . '/../js/script.js') ?>"></script>
   <script>
     window.APP_USER = <?= json_encode([
         'id' => (int)($_SESSION['user_id'] ?? 0),

@@ -4,15 +4,14 @@
 // Denies sensitive files that Apache blocks via .htaccess.
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $path = urldecode((string)$path);
-$denied = ['.sql', '.env', 'PLAN.md'];
-if (str_contains($path, '/.git/') || str_contains($path, '/.env') || str_contains($path, '/.agents/') || str_contains($path, '/.claude/') || str_contains($path, '/agent/') || str_contains($path, '/.taste-skill/') || str_contains($path, '/.playwright/')) {
+
+// Deny any dotfile/dot-directory (except ACME challenges), database dumps,
+// markdown notes, logs, and internal docs.
+if (preg_match('#(^|/)\.(?!well-known/)[^/]+(/|$)#', $path)
+    || preg_match('#\.(sql|env|sqlite|log|md|ini|bak|old|orig|sh|yml|yaml)$#i', $path)
+    || preg_match('#^/docs(/|$)#i', $path)) {
     http_response_code(404);
     return true;
 }
-foreach (['database.sql', '.env', 'PLAN.md'] as $name) {
-    if (str_ends_with($path, $name)) {
-        http_response_code(404);
-        return true;
-    }
-}
+
 return false;

@@ -136,6 +136,7 @@ function app_send_security_headers(): void {
         return;
     }
 
+    header_remove('X-Powered-By');
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: same-origin');

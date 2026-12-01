@@ -4,6 +4,7 @@ namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
 use App\Libraries\SalesService;
+use App\Models\SaleModel;
 
 class Sales extends ApiController
 {
@@ -57,6 +58,7 @@ class Sales extends ApiController
                 $params[] = $type;
             }
 
+            $saleModel = new SaleModel();
             $sql = "SELECT s.id, s.business_id, s.item_type, s.item_id, s.quantity, s.unit_price, s.total, s.sold_at,
                     CASE WHEN s.item_type = 'product' THEN COALESCE(p.name, 'Unknown Product')
                          WHEN s.item_type = 'service' THEN COALESCE(sv.name, 'Unknown Service') ELSE 'Unknown' END AS item_name
@@ -69,15 +71,17 @@ class Sales extends ApiController
                 $params[] = $escaped;
                 $params[] = $escaped;
             }
-            $rows = $this->db->query($sql . ' ORDER BY s.sold_at DESC, s.id DESC', $params)->getResultArray();
+            $rows = $saleModel->db->query($sql . ' ORDER BY s.sold_at DESC, s.id DESC', $params)->getResultArray();
 
             $formatted = [];
             $total = 0.0;
             $productTotal = 0.0;
             $serviceTotal = 0.0;
+            $totalUnits = 0;
             foreach ($rows as $row) {
                 $amount = (float) $row['total'];
                 $total += $amount;
+                $totalUnits += (int) $row['quantity'];
                 if ($row['item_type'] === 'product') {
                     $productTotal += $amount;
                 } else {
@@ -103,6 +107,8 @@ class Sales extends ApiController
                 'summary' => [
                     'total_amount' => $total,
                     'record_count' => count($formatted),
+                    'total_units' => $totalUnits,
+                    'avg_order_value' => count($formatted) > 0 ? round($total / count($formatted), 2) : 0,
                     'product_revenue' => $productTotal,
                     'service_revenue' => $serviceTotal,
                     'product_percentage' => $productPct,

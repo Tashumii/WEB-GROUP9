@@ -23,6 +23,11 @@ class CreateSalesTrackerSchema extends Migration
                 password_hash VARCHAR(255) NOT NULL,
                 is_active TINYINT(1) NOT NULL DEFAULT 1,
                 must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+                two_factor_secret TEXT NULL,
+                two_factor_enabled TINYINT(1) NOT NULL DEFAULT 0,
+                two_factor_recovery_codes TEXT NULL,
+                two_factor_last_used BIGINT NULL,
+                two_factor_confirmed_at TIMESTAMP NULL DEFAULT NULL,
                 last_login_at TIMESTAMP NULL DEFAULT NULL,
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -134,7 +139,8 @@ class CreateSalesTrackerSchema extends Migration
 
     public function down()
     {
-        // This migration is also used to bring an existing SalesDB into CI4.
-        // Keep user data and imported tables intact during rollback.
+        foreach (['rate_limits', 'user_sessions', 'auth_attempts', 'sales', 'services', 'products', 'memberships', 'users', 'businesses'] as $table) {
+            $this->forge->dropTable($table, true);
+        }
     }
 }

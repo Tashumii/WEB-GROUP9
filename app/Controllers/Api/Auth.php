@@ -3,6 +3,7 @@
 namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
+use App\Models\UserModel;
 
 class Auth extends ApiController
 {
@@ -14,10 +15,8 @@ class Auth extends ApiController
                 return $this->json(['authenticated' => false, 'user' => null]);
             }
 
-            $user = $this->db->query(
-                'SELECT id, username, email, is_active, must_change_password FROM users WHERE id = ? LIMIT 1',
-                [$userId]
-            )->getRowArray();
+            $userModel = new UserModel();
+            $user = $userModel->select('id, username, email, is_active, must_change_password')->where('id', $userId)->first();
             if (! $user || (int) $user['is_active'] !== 1) {
                 $this->auth->destroySession();
                 return $this->json(['authenticated' => false, 'user' => null]);
@@ -152,18 +151,19 @@ class Auth extends ApiController
             throw new ApiException('Too many accounts created from this location. Please try again later.', 429);
         }
 
-        if ($this->db->table('users')->where('username', $username)->countAllResults() > 0) {
+        $userModel = new UserModel();
+        if ($userModel->where('username', $username)->countAllResults() > 0) {
             $this->auth->recordAuthAttempt('register', $username, false);
             throw new ApiException('Username already taken.', 409);
         }
-        if ($email !== '' && $this->db->table('users')->where('email', $email)->countAllResults() > 0) {
+        if ($email !== '' && $userModel->where('email', $email)->countAllResults() > 0) {
             $this->auth->recordAuthAttempt('register', $username, false);
             throw new ApiException('That email address is already registered.', 409);
         }
 
         $hash = password_hash($password, PASSWORD_DEFAULT);
         try {
-            $this->db->table('users')->insert([
+            $userModel->insert([
                 'username' => $username,
                 'email' => $email !== '' ? $email : null,
                 'password_hash' => $hash,
@@ -179,7 +179,7 @@ class Auth extends ApiController
             }
             throw $e;
         }
-        $newUserId = (int) $this->db->insertID();
+        $newUserId = (int) $userModel->getInsertID();
         $this->auth->recordAuthAttempt('register', $username, true);
         $this->auth->establishUserSession([
             'id' => $newUserId,

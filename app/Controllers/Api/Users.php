@@ -4,6 +4,8 @@ namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
 use App\Libraries\TwoFactorAuth;
+use App\Models\UserModel;
+use App\Models\MembershipModel;
 
 class Users extends ApiController
 {
@@ -30,12 +32,8 @@ class Users extends ApiController
             if ($method === 'GET') {
                 $businessId = $this->auth->activeBusinessId();
                 $this->auth->requireRole($businessId, ['owner']);
-                $members = $this->db->query(
-                    "SELECT m.user_id, m.role, m.is_active, m.created_at, u.username, u.is_active AS user_active, u.last_login_at
-                     FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.business_id = ? AND m.is_active = 1
-                     ORDER BY FIELD(m.role, 'owner', 'admin', 'staff'), u.username",
-                    [$businessId]
-                )->getResultArray();
+                $membershipModel = new MembershipModel();
+                $members = $membershipModel->membersForBusiness($businessId);
                 return $this->json([
                     'success' => true,
                     'members' => array_map(static fn (array $member): array => [
@@ -97,7 +95,8 @@ class Users extends ApiController
         if (($error = $this->validateEmail($email)) !== null) {
             throw new ApiException($error, 400);
         }
-        $row = $this->db->query('SELECT username, email, password_hash, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, two_factor_last_used FROM users WHERE id = ? LIMIT 1', [$userId])->getRowArray();
+        $userModel = new UserModel();
+        $row = $userModel->select('username, email, password_hash, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, two_factor_last_used')->where('id', $userId)->first();
         if (! $row || ! password_verify($currentPassword, (string) $row['password_hash'])) {
             throw new ApiException('Current password is incorrect.', 400);
         }
@@ -234,10 +233,8 @@ class Users extends ApiController
 
     private function twoFactorStatus(int $userId)
     {
-        $row = $this->db->query(
-            'SELECT two_factor_enabled, two_factor_recovery_codes, two_factor_confirmed_at FROM users WHERE id = ? LIMIT 1',
-            [$userId]
-        )->getRowArray();
+        $userModel = new UserModel();
+        $row = $userModel->select('two_factor_enabled, two_factor_recovery_codes, two_factor_confirmed_at')->where('id', $userId)->first();
         $codes = json_decode((string) ($row['two_factor_recovery_codes'] ?? '[]'), true);
         $remaining = is_array($codes) ? count($codes) : 0;
         return $this->json([
@@ -257,7 +254,8 @@ class Users extends ApiController
             'pending_2fa_secret_expires' => time() + 300,
             'pending_2fa_secret_user' => $userId,
         ]);
-        $user = $this->db->query('SELECT username FROM users WHERE id = ? LIMIT 1', [$userId])->getRowArray();
+        $userModel = new UserModel();
+        $user = $userModel->select('username')->where('id', $userId)->first();
         $holder = (string) ($user['username'] ?? 'user');
         $otpAuthUrl = $this->twoFactor->getOtpAuthUrl('Sales Tracker', $holder, $secret);
         $qrSvg = $this->twoFactor->getQRCodeSvg($otpAuthUrl);
@@ -306,10 +304,8 @@ class Users extends ApiController
     {
         $password = (string) ($body['password'] ?? '');
         $code = (string) ($body['code'] ?? '');
-        $row = $this->db->query(
-            'SELECT password_hash, two_factor_enabled, two_factor_secret, two_factor_last_used FROM users WHERE id = ? LIMIT 1',
-            [$userId]
-        )->getRowArray();
+        $userModel = new UserModel();
+        $row = $userModel->select('password_hash, two_factor_enabled, two_factor_secret, two_factor_last_used')->where('id', $userId)->first();
         if (! $row || ! password_verify($password, (string) $row['password_hash'])) {
             throw new ApiException('Current password is incorrect.', 400);
         }
@@ -340,10 +336,8 @@ class Users extends ApiController
     {
         $password = (string) ($body['password'] ?? '');
         $code = (string) ($body['code'] ?? '');
-        $row = $this->db->query(
-            'SELECT password_hash, two_factor_enabled, two_factor_secret, two_factor_last_used FROM users WHERE id = ? LIMIT 1',
-            [$userId]
-        )->getRowArray();
+        $userModel = new UserModel();
+        $row = $userModel->select('password_hash, two_factor_enabled, two_factor_secret, two_factor_last_used')->where('id', $userId)->first();
         if (! $row || ! password_verify($password, (string) $row['password_hash'])) {
             throw new ApiException('Current password is incorrect.', 400);
         }
@@ -523,11 +517,6 @@ class Users extends ApiController
 
     private function teamMember(int $businessId, int $userId): ?array
     {
-        return $this->db->query(
-            'SELECT m.id AS membership_id, m.user_id, m.role, m.is_active, u.username, u.is_active AS user_active,
-             u.last_login_at, u.created_at FROM memberships m JOIN users u ON u.id = m.user_id
-             WHERE m.business_id = ? AND m.user_id = ? LIMIT 1',
-            [$businessId, $userId]
-        )->getRowArray();
+        return (new MembershipModel())->teamMember($businessId, $userId);
     }
 }

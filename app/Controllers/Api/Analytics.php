@@ -3,6 +3,8 @@
 namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
+use App\Models\SaleModel;
+use App\Models\BusinessModel;
 use DateTime;
 
 class Analytics extends ApiController
@@ -35,43 +37,25 @@ class Analytics extends ApiController
                 throw new ApiException('Date range cannot exceed 366 days', 400);
             }
 
-            $revStats = $this->db->query(
-                "SELECT COALESCE(SUM(total), 0) AS total_revenue,
-                 COALESCE(SUM(CASE WHEN item_type = 'product' THEN total ELSE 0 END), 0) AS product_revenue,
-                 COALESCE(SUM(CASE WHEN item_type = 'service' THEN total ELSE 0 END), 0) AS service_revenue,
-                 COUNT(*) AS total_transactions FROM sales
-                 WHERE business_id = ? AND DATE(sold_at) BETWEEN ? AND ?",
-                [$businessId, $dateFrom, $dateTo]
-            )->getRowArray();
+            $saleModel = new SaleModel();
+            $revStats = $saleModel->revenueSummary((int) $businessId, $dateFrom, $dateTo);
             $totalRevenue = (float) $revStats['total_revenue'];
             $productRevenue = (float) $revStats['product_revenue'];
             $serviceRevenue = (float) $revStats['service_revenue'];
             $productPercentage = $totalRevenue > 0 ? (int) round(($productRevenue / $totalRevenue) * 100) : 0;
             $servicePercentage = $totalRevenue > 0 ? 100 - $productPercentage : 0;
 
-            $bestProduct = $this->db->query(
-                "SELECT p.name, SUM(s.total) AS revenue, SUM(s.quantity) AS units FROM sales s
-                 JOIN products p ON s.item_id = p.id AND p.business_id = s.business_id
-                 WHERE s.business_id = ? AND s.item_type = 'product' AND DATE(s.sold_at) BETWEEN ? AND ?
-                 GROUP BY p.id, p.name ORDER BY revenue DESC LIMIT 1",
-                [$businessId, $dateFrom, $dateTo]
-            )->getRowArray();
-            $bestService = $this->db->query(
-                "SELECT sv.name, SUM(s.total) AS revenue, SUM(s.quantity) AS units FROM sales s
-                 JOIN services sv ON s.item_id = sv.id AND sv.business_id = s.business_id
-                 WHERE s.business_id = ? AND s.item_type = 'service' AND DATE(s.sold_at) BETWEEN ? AND ?
-                 GROUP BY sv.id, sv.name ORDER BY revenue DESC LIMIT 1",
-                [$businessId, $dateFrom, $dateTo]
-            )->getRowArray();
+            $bestProduct = $saleModel->bestProduct((int) $businessId, $dateFrom, $dateTo);
+            $bestService = $saleModel->bestService((int) $businessId, $dateFrom, $dateTo);
 
-            $trendRows = $this->db->query(
-                'SELECT DATE(sold_at) AS sale_date, SUM(total) AS daily_total FROM sales
-                 WHERE business_id = ? AND DATE(sold_at) BETWEEN ? AND ? GROUP BY DATE(sold_at) ORDER BY sale_date ASC',
-                [$businessId, $dateFrom, $dateTo]
-            )->getResultArray();
+            $trendRows = $saleModel->trend((int) $businessId, $dateFrom, $dateTo);
             $trendMap = [];
+            $bestDay = null;
             foreach ($trendRows as $row) {
                 $trendMap[$row['sale_date']] = (float) $row['daily_total'];
+                if ($bestDay === null || (float) $row['daily_total'] > $bestDay['revenue']) {
+                    $bestDay = ['date' => $row['sale_date'], 'revenue' => (float) $row['daily_total']];
+                }
             }
             $labels = [];
             $revenueSeries = [];
@@ -83,17 +67,7 @@ class Analytics extends ApiController
                 $revenueSeries[] = $trendMap[$date] ?? 0;
             }
 
-            $topItems = $this->db->query(
-                "SELECT s.item_type, s.item_id,
-                 CASE WHEN s.item_type = 'product' THEN COALESCE(p.name, 'Product')
-                      WHEN s.item_type = 'service' THEN COALESCE(sv.name, 'Service') END AS item_name,
-                 SUM(s.quantity) AS total_units, SUM(s.total) AS total_revenue
-                 FROM sales s LEFT JOIN products p ON s.item_type = 'product' AND s.item_id = p.id AND p.business_id = s.business_id
-                 LEFT JOIN services sv ON s.item_type = 'service' AND s.item_id = sv.id AND sv.business_id = s.business_id
-                 WHERE s.business_id = ? AND DATE(s.sold_at) BETWEEN ? AND ?
-                 GROUP BY s.item_type, s.item_id, item_name ORDER BY total_revenue DESC LIMIT 5",
-                [$businessId, $dateFrom, $dateTo]
-            )->getResultArray();
+            $topItems = $saleModel->topItems((int) $businessId, $dateFrom, $dateTo);
             $rankedTop = [];
             foreach ($topItems as $index => $item) {
                 $rankedTop[] = [
@@ -102,6 +76,16 @@ class Analytics extends ApiController
                     'type' => ucfirst($item['item_type']),
                     'units' => (int) $item['total_units'],
                     'revenue' => (float) $item['total_revenue'],
+                ];
+            }
+
+            $categoryRows = $saleModel->categoryBreakdown((int) $businessId, $dateFrom, $dateTo);
+            $categoryBreakdown = [];
+            foreach ($categoryRows as $row) {
+                $categoryBreakdown[] = [
+                    'category' => $row['category'],
+                    'revenue' => (float) $row['revenue'],
+                    'units' => (int) $row['units'],
                 ];
             }
 
@@ -139,6 +123,8 @@ class Analytics extends ApiController
                 'kpi' => [
                     'total_revenue' => $totalRevenue,
                     'total_transactions' => (int) $revStats['total_transactions'],
+                    'total_units' => (int) $revStats['total_units'],
+                    'avg_order_value' => (int) $revStats['total_transactions'] > 0 ? round($totalRevenue / (int) $revStats['total_transactions'], 2) : 0,
                     'product_revenue' => $productRevenue,
                     'service_revenue' => $serviceRevenue,
                     'product_percentage' => $productPercentage,
@@ -149,6 +135,7 @@ class Analytics extends ApiController
                     'best_service' => $bestService ? [
                         'name' => $bestService['name'], 'revenue' => (float) $bestService['revenue'], 'units' => (int) $bestService['units'],
                     ] : null,
+                    'best_day' => $bestDay,
                 ],
                 'chart' => [
                     'labels' => $labels,
@@ -157,6 +144,7 @@ class Analytics extends ApiController
                     'services_percentage' => $servicePercentage,
                 ],
                 'top_items' => $rankedTop,
+                'category_breakdown' => $categoryBreakdown,
                 'comparison' => $comparison,
             ]);
         });

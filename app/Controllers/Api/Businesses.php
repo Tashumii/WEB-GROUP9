@@ -3,6 +3,8 @@
 namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
+use App\Models\BusinessModel;
+use App\Models\MembershipModel;
 
 class Businesses extends ApiController
 {
@@ -37,10 +39,12 @@ class Businesses extends ApiController
                 throw new ApiException('Business name is required.', 400);
             }
 
+            $businessModel = new BusinessModel();
+            $membershipModel = new MembershipModel();
             $this->db->transBegin();
-            $this->db->table('businesses')->insert(['name' => $name]);
-            $businessId = (int) $this->db->insertID();
-            $this->db->table('memberships')->insert([
+            $businessModel->insert(['name' => $name]);
+            $businessId = (int) $businessModel->getInsertID();
+            $membershipModel->insert([
                 'user_id' => $userId,
                 'business_id' => $businessId,
                 'role' => 'owner',

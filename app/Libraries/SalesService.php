@@ -3,6 +3,9 @@
 namespace App\Libraries;
 
 use App\Exceptions\ApiException;
+use App\Models\ProductModel;
+use App\Models\ServiceModel;
+use App\Models\SaleModel;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Throwable;
@@ -75,7 +78,8 @@ class SalesService
                     }
                 }
 
-                $this->db->table('sales')->insert([
+                $saleModel = new SaleModel();
+                $saleModel->insert([
                     'business_id' => $businessId,
                     'recorded_by' => $recordedBy,
                     'item_type' => $type,
@@ -85,7 +89,7 @@ class SalesService
                     'total' => $lineTotal,
                     'sold_at' => date('Y-m-d H:i:s'),
                 ]);
-                $saleId = (int) $this->db->insertID();
+                $saleId = (int) $saleModel->getInsertID();
                 $totalSaleAmount += $lineTotal;
                 $insertedSales[] = [
                     'sale_id' => $saleId,

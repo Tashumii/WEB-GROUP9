@@ -3,6 +3,9 @@
 namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
+use App\Models\ProductModel;
+use App\Models\ServiceModel;
+use App\Models\SaleModel;
 
 abstract class CatalogController extends ApiController
 {
@@ -76,7 +79,8 @@ abstract class CatalogController extends ApiController
             $where[] = "status = 'inactive'";
         }
 
-        $rows = $this->db->query('SELECT * FROM ' . $table . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY id DESC', $params)->getResultArray();
+        $model = $type === 'product' ? new ProductModel() : new ServiceModel();
+        $rows = $model->db->query('SELECT * FROM ' . $model->table . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY id DESC', $params)->getResultArray();
         if ($type === 'product') {
             $formatted = array_map(static function (array $row): array {
                 $stock = (int) $row['stock_qty'];
@@ -93,18 +97,9 @@ abstract class CatalogController extends ApiController
                     'status_label' => $inactive ? 'Unavailable' : ($stock <= 10 ? 'Low stock' : 'Available'),
                 ];
             }, $rows);
-            $counts = $this->db->query(
-                "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' AND stock_qty > 10 THEN 1 ELSE 0 END) AS available,
-                 SUM(CASE WHEN status = 'active' AND stock_qty <= 10 THEN 1 ELSE 0 END) AS low_stock,
-                 SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END) AS unavailable FROM products WHERE business_id = ?",
-                [$businessId]
-            )->getRowArray();
-            $top = $this->db->query(
-                "SELECT p.name, SUM(s.total) AS total_revenue FROM sales s JOIN products p ON s.item_id = p.id AND p.business_id = s.business_id
-                 WHERE s.business_id = ? AND s.item_type = 'product' GROUP BY p.id, p.name ORDER BY total_revenue DESC LIMIT 1",
-                [$businessId]
-            )->getRowArray();
-            $revenue = $this->db->query("SELECT COALESCE(SUM(total), 0) AS revenue FROM sales WHERE business_id = ? AND item_type = 'product'", [$businessId])->getRowArray();
+            $counts = $model->countsForBusiness($businessId);
+            $top = $model->topForBusiness($businessId);
+            $revenue = ['revenue' => $model->revenueForBusiness($businessId)];
             return $this->json([
                 'success' => true,
                 'products' => $formatted,
@@ -133,17 +128,9 @@ abstract class CatalogController extends ApiController
                 'status_label' => $isActive ? 'Available' : 'Unavailable',
             ];
         }, $rows);
-        $counts = $this->db->query(
-            "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS available,
-             SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END) AS unavailable FROM services WHERE business_id = ?",
-            [$businessId]
-        )->getRowArray();
-        $top = $this->db->query(
-            "SELECT sv.name, SUM(s.total) AS total_revenue FROM sales s JOIN services sv ON s.item_id = sv.id AND sv.business_id = s.business_id
-             WHERE s.business_id = ? AND s.item_type = 'service' GROUP BY sv.id, sv.name ORDER BY total_revenue DESC LIMIT 1",
-            [$businessId]
-        )->getRowArray();
-        $revenue = $this->db->query("SELECT COALESCE(SUM(total), 0) AS revenue FROM sales WHERE business_id = ? AND item_type = 'service'", [$businessId])->getRowArray();
+        $counts = $model->countsForBusiness($businessId);
+        $top = $model->topForBusiness($businessId);
+        $revenue = ['revenue' => $model->revenueForBusiness($businessId)];
         return $this->json([
             'success' => true,
             'services' => $formatted,
@@ -161,8 +148,9 @@ abstract class CatalogController extends ApiController
     {
         $data = $this->validatedItem($catalog, $body);
         $data['business_id'] = $businessId;
-        $this->db->table($catalog['table'])->insert($data);
-        $id = (int) $this->db->insertID();
+        $model = $catalog['type'] === 'product' ? new ProductModel() : new ServiceModel();
+        $model->insert($data);
+        $id = (int) $model->getInsertID();
         $idKey = $catalog['type'] === 'product' ? 'product_id' : 'service_id';
         return $this->json(['success' => true, 'message' => ucfirst($catalog['type']) . ' created', $idKey => $id], 201);
     }
@@ -172,11 +160,12 @@ abstract class CatalogController extends ApiController
         if ($id <= 0) {
             throw new ApiException(ucfirst($catalog['type']) . ' ID required', 400);
         }
-        $exists = $this->db->table($catalog['table'])->select('id')->where(['id' => $id, 'business_id' => $businessId])->get()->getRowArray();
+        $model = $catalog['type'] === 'product' ? new ProductModel() : new ServiceModel();
+        $exists = $model->where(['id' => $id, 'business_id' => $businessId])->first();
         if (! $exists) {
             throw new ApiException(ucfirst($catalog['type']) . ' not found', 404);
         }
-        $this->db->table($catalog['table'])->where(['id' => $id, 'business_id' => $businessId])->update($this->validatedItem($catalog, $body));
+        $model->builder()->where(['id' => $id, 'business_id' => $businessId])->set($this->validatedItem($catalog, $body))->update();
         return $this->json(['success' => true, 'message' => ucfirst($catalog['type']) . ' updated']);
     }
 
@@ -185,11 +174,13 @@ abstract class CatalogController extends ApiController
         if ($id <= 0) {
             throw new ApiException(ucfirst($catalog['type']) . ' ID required', 400);
         }
-        $exists = $this->db->table($catalog['table'])->select('id')->where(['id' => $id, 'business_id' => $businessId])->get()->getRowArray();
+        $model = $catalog['type'] === 'product' ? new ProductModel() : new ServiceModel();
+        $exists = $model->where(['id' => $id, 'business_id' => $businessId])->first();
         if (! $exists) {
             throw new ApiException(ucfirst($catalog['type']) . ' not found', 404);
         }
-        $salesCount = $this->db->table('sales')->where([
+        $saleModel = new SaleModel();
+        $salesCount = $saleModel->where([
             'business_id' => $businessId,
             'item_type' => $catalog['type'],
             'item_id' => $id,
@@ -197,7 +188,7 @@ abstract class CatalogController extends ApiController
         if ($salesCount > 0) {
             throw new ApiException('Cannot delete a ' . $catalog['type'] . ' with sales history. Set it to inactive instead.', 409);
         }
-        $this->db->table($catalog['table'])->where(['id' => $id, 'business_id' => $businessId])->delete();
+        $model->builder()->where(['id' => $id, 'business_id' => $businessId])->delete();
         return $this->json(['success' => true, 'message' => ucfirst($catalog['type']) . ' deleted']);
     }
 

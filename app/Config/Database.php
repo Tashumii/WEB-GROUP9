@@ -30,6 +30,7 @@ class Database extends Config
         'username'     => 'root',
         'password'     => '',
         'database'     => 'SalesDB',
+        'port'         => 3306,
         'DBDriver'     => 'MySQLi',
         'DBPrefix'     => '',
         'pConnect'     => false,
@@ -41,15 +42,9 @@ class Database extends Config
         'compress'     => false,
         'strictOn'     => false,
         'failover'     => [],
-        'port'         => 3306,
         'numberNative' => false,
-        'foundRows'    => false,
-        'dateFormat'   => [
-            'date'     => 'Y-m-d',
-            'datetime' => 'Y-m-d H:i:s',
-            'time'     => 'H:i:s',
-        ],
     ];
+
 
     //    /**
     //     * Sample database connection for SQLite3.

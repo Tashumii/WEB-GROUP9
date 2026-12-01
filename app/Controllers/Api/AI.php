@@ -4,6 +4,9 @@ namespace App\Controllers\Api;
 
 use App\Exceptions\ApiException;
 use App\Libraries\PromptText;
+use App\Models\ProductModel;
+use App\Models\ServiceModel;
+use App\Models\SaleModel;
 
 class AI extends ApiController
 {
@@ -37,8 +40,8 @@ class AI extends ApiController
                 throw new ApiException('item_type and item_id are required', 422);
             }
 
-            $table = $itemType === 'product' ? 'products' : 'services';
-            $row = $this->db->table($table)->where(['id' => $itemId, 'business_id' => $businessId])->get()->getRowArray();
+            $model = $itemType === 'product' ? new ProductModel() : new ServiceModel();
+            $row = $model->where(['id' => $itemId, 'business_id' => $businessId])->first();
             if (! $row) {
                 throw new ApiException('Item not found', 404);
             }

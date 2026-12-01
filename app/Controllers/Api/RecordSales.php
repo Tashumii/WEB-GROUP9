@@ -3,6 +3,8 @@
 namespace App\Controllers\Api;
 
 use App\Libraries\SalesService;
+use App\Models\ProductModel;
+use App\Models\ServiceModel;
 
 class RecordSales extends ApiController
 {
@@ -11,14 +13,10 @@ class RecordSales extends ApiController
         $method = $this->method();
         if ($method === 'GET') {
             return $this->dispatch(function (array $body, ?int $userId, ?int $businessId) {
-                $products = $this->db->query(
-                    "SELECT id, name, category, price, stock_qty FROM products WHERE business_id = ? AND status = 'active' ORDER BY name ASC",
-                    [$businessId]
-                )->getResultArray();
-                $services = $this->db->query(
-                    "SELECT id, name, charged_per, price FROM services WHERE business_id = ? AND status = 'active' ORDER BY name ASC",
-                    [$businessId]
-                )->getResultArray();
+                $productModel = new ProductModel();
+                $serviceModel = new ServiceModel();
+                $products = $productModel->select('id, name, category, price, stock_qty')->where(['business_id' => $businessId, 'status' => 'active'])->orderBy('name', 'ASC')->findAll();
+                $services = $serviceModel->select('id, name, charged_per, price')->where(['business_id' => $businessId, 'status' => 'active'])->orderBy('name', 'ASC')->findAll();
                 return $this->json([
                     'success' => true,
                     'products' => array_map(static fn (array $p): array => [

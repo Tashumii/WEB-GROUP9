@@ -5,6 +5,8 @@ namespace App\Controllers;
 use App\Libraries\SalesTrackerAuth;
 use App\Exceptions\ApiException;
 use Config\Database;
+use App\Models\UserModel;
+use App\Models\BusinessModel;
 
 class Pages extends BaseController
 {
@@ -89,24 +91,24 @@ class Pages extends BaseController
         if ($this->auth->isRegisterRateLimited()) {
             return view('register', ['csrfToken' => $this->auth->csrfToken(), 'errorMessage' => 'Too many accounts created from this location. Please try again later.']);
         }
-        $db = Database::connect();
-        if ($db->table('users')->where('username', $username)->countAllResults() > 0) {
+        $userModel = new UserModel();
+        if ($userModel->where('username', $username)->countAllResults() > 0) {
             $this->auth->recordAuthAttempt('register', $username, false);
             return view('register', ['csrfToken' => $this->auth->csrfToken(), 'errorMessage' => 'Username already taken.']);
         }
-        if ($email !== '' && $db->table('users')->where('email', $email)->countAllResults() > 0) {
+        if ($email !== '' && $userModel->where('email', $email)->countAllResults() > 0) {
             $this->auth->recordAuthAttempt('register', $username, false);
             return view('register', ['csrfToken' => $this->auth->csrfToken(), 'errorMessage' => 'That email address is already registered.']);
         }
         $hash = password_hash($password, PASSWORD_DEFAULT);
         try {
-            $db->table('users')->insert([
+            $userModel->insert([
                 'username' => $username,
                 'email' => $email !== '' ? $email : null,
                 'password_hash' => $hash,
                 'is_active' => 1,
             ]);
-            $userId = (int) $db->insertID();
+            $userId = (int) $userModel->getInsertID();
             $this->auth->recordAuthAttempt('register', $username, true);
             $this->auth->establishUserSession([
                 'id' => $userId, 'username' => $username, 'email' => $email, 'password_hash' => $hash, 'must_change_password' => 0,
@@ -240,7 +242,7 @@ class Pages extends BaseController
 
     private function businessName(int $businessId): string
     {
-        $row = Database::connect()->table('businesses')->select('name')->where('id', $businessId)->get()->getRowArray();
+        $row = (new BusinessModel())->select('name')->where('id', $businessId)->first();
         return (string) ($row['name'] ?? 'Business');
     }
 

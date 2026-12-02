@@ -72,7 +72,10 @@ if (!function_exists('route_api_level')) {
             'auth.php' => 'auth',
             'sessions.php' => 'auth',
             'businesses.php' => 'auth',
-            'users.php' => 'owner',
+            // users.php handles its own role checks: change_password and
+            // update_email must work for every signed-in member, while the
+            // team-management actions below still require the owner role.
+            'users.php' => 'auth',
             'products.php', 'services.php', 'sales.php', 'recordsales.php', 'analytics.php' => 'business',
             default => 'business',
         };

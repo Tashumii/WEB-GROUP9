@@ -83,6 +83,20 @@ var Api = {
                     error.status = response.status;
                     throw error;
                 }
+
+                // Some actions rotate the CSRF token (password change, business
+                // switch). Keep the page's meta tag current so the next request
+                // on this page is not rejected with a 419.
+                if (data && data.csrf_token) {
+                    var meta = document.querySelector('meta[name="csrf-token"]');
+                    if (meta) meta.setAttribute('content', data.csrf_token);
+                    // Plain HTML forms (logout, etc.) carry their own hidden
+                    // token; keep those in sync as well.
+                    document.querySelectorAll('input[name="csrf_token"]').forEach(function (input) {
+                        input.value = data.csrf_token;
+                    });
+                }
+
                 return data;
             });
         });

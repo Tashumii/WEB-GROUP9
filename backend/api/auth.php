@@ -10,7 +10,7 @@ if ($method === 'GET') {
     }
 
     try {
-        $stmt = $pdo->prepare("SELECT id, username, is_active, must_change_password FROM users WHERE id = ? LIMIT 1");
+        $stmt = $pdo->prepare("SELECT id, username, email, is_active, must_change_password FROM users WHERE id = ? LIMIT 1");
         $stmt->execute([$userId]);
         $user = $stmt->fetch();
 
@@ -53,6 +53,7 @@ if ($method === 'GET') {
             'user' => [
                 'id' => (int)$user['id'],
                 'username' => $user['username'],
+                'email' => (string)($user['email'] ?? ''),
                 'must_change_password' => (int)$user['must_change_password'],
             ],
             'active_business_id' => $activeBusinessId,
@@ -104,6 +105,7 @@ if ($action === 'login') {
             'user' => [
                 'id' => (int)$result['user']['id'],
                 'username' => $result['user']['username'],
+                'email' => (string)($result['user']['email'] ?? ''),
                 'must_change_password' => (int)($result['user']['must_change_password'] ?? 0),
             ],
             'active_business_id' => (int)($_SESSION['business_id'] ?? 0),
@@ -148,12 +150,18 @@ if ($action === 'switch_business') {
 
 if ($action === 'register') {
     $username = input_string($body, 'username', 50);
+    $email = input_string($body, 'email', 254);
     $password = (string)($body['password'] ?? '');
     $confirmPassword = (string)($body['confirm_password'] ?? '');
 
     $usernameError = validate_username($username);
     if ($usernameError !== null) {
         jsonError($usernameError, 400);
+    }
+
+    $emailError = validate_email($email);
+    if ($emailError !== null) {
+        jsonError($emailError, 400);
     }
 
     if ($password !== $confirmPassword) {
@@ -177,12 +185,21 @@ if ($action === 'register') {
             jsonError('Username already taken.', 409);
         }
 
+        if ($email !== '') {
+            $emailCheck = $pdo->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
+            $emailCheck->execute([$email]);
+            if ($emailCheck->fetch()) {
+                record_auth_attempt($pdo, 'register', $username, false);
+                jsonError('That email address is already registered.', 409);
+            }
+        }
+
         $hash = password_hash($password, PASSWORD_DEFAULT);
         $iStmt = $pdo->prepare("
-            INSERT INTO users (username, password_hash, is_active)
-            VALUES (?, ?, 1)
+            INSERT INTO users (username, email, password_hash, is_active)
+            VALUES (?, ?, ?, 1)
         ");
-        $iStmt->execute([$username, $hash]);
+        $iStmt->execute([$username, $email !== '' ? $email : null, $hash]);
         $newUserId = (int)$pdo->lastInsertId();
 
         record_auth_attempt($pdo, 'register', $username, true);
@@ -199,6 +216,7 @@ if ($action === 'register') {
             'user' => [
                 'id' => $newUserId,
                 'username' => $username,
+                'email' => $email,
                 'must_change_password' => 0,
             ],
             'active_business_id' => 0,
@@ -208,6 +226,9 @@ if ($action === 'register') {
     } catch (PDOException $e) {
         if ((string)$e->getCode() === '23000') {
             record_auth_attempt($pdo, 'register', $username, false);
+            if (stripos($e->getMessage(), 'email') !== false) {
+                jsonError('That email address is already registered.', 409);
+            }
             jsonError('Username already taken.', 409);
         }
         jsonDbError($e);

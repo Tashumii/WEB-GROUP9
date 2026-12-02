@@ -68,6 +68,7 @@ if ($action === 'change_password') {
     $currentPassword = (string)($body['current_password'] ?? '');
     $newPassword = (string)($body['new_password'] ?? '');
     $confirmPassword = (string)($body['confirm_password'] ?? '');
+    $email = input_string($body, 'email', 254);
     $userId = getCurrentUserId();
 
     if ($userId === null) {
@@ -85,13 +86,34 @@ if ($action === 'change_password') {
         jsonError($passwordError, 400);
     }
 
-    try {
-        $stmt = $pdo->prepare("SELECT password_hash FROM users WHERE id = ? LIMIT 1");
-        $stmt->execute([$userId]);
-        $hash = $stmt->fetchColumn();
+    $emailError = validate_email($email);
+    if ($emailError !== null) {
+        jsonError($emailError, 400);
+    }
 
-        if ($hash === false || !password_verify($currentPassword, (string)$hash)) {
+    try {
+        $stmt = $pdo->prepare("SELECT username, email, password_hash FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([$userId]);
+        $account = $stmt->fetch();
+
+        if ($account === false || !password_verify($currentPassword, (string)$account['password_hash'])) {
             jsonError('Current password is incorrect.', 400);
+        }
+
+        if (password_verify($newPassword, (string)$account['password_hash'])) {
+            jsonError('New password must be different from your current password.', 400);
+        }
+
+        // If the account has an email on file, re-enter it as a second
+        // identity check. Accounts without one can add it from Settings.
+        $accountEmail = trim((string)($account['email'] ?? ''));
+        if ($accountEmail !== '') {
+            if ($email === '') {
+                jsonError('Enter your account email to confirm this change.', 400);
+            }
+            if (strcasecmp($email, $accountEmail) !== 0) {
+                jsonError('The email address does not match this account.', 400);
+            }
         }
 
         $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
@@ -110,7 +132,53 @@ if ($action === 'change_password') {
         revoke_session_hash($pdo, $previousHash);
         rotate_csrf_token();
 
-        jsonResponse(['success' => true, 'message' => 'Password updated. Your other devices have been signed out.']);
+        jsonResponse([
+            'success' => true,
+            'message' => 'Password updated. Your other devices have been signed out.',
+            'csrf_token' => csrf_token(),
+        ]);
+    } catch (Throwable $e) {
+        jsonDbError($e);
+    }
+}
+
+if ($action === 'update_email') {
+    $email = input_string($body, 'email', 254);
+    $userId = getCurrentUserId();
+
+    if ($userId === null) {
+        jsonError('Authentication required.', 401);
+    }
+
+    $emailError = validate_email($email);
+    if ($emailError !== null) {
+        jsonError($emailError, 400);
+    }
+
+    try {
+        $storedEmail = $email === '' ? null : $email;
+
+        if ($storedEmail !== null) {
+            $check = $pdo->prepare("SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1");
+            $check->execute([$storedEmail, $userId]);
+            if ($check->fetch()) {
+                jsonError('That email address is already registered.', 409);
+            }
+        }
+
+        $update = $pdo->prepare("UPDATE users SET email = ?, updated_at = NOW() WHERE id = ?");
+        $update->execute([$storedEmail, $userId]);
+
+        jsonResponse([
+            'success' => true,
+            'message' => $storedEmail === null ? 'Email removed.' : 'Email updated.',
+            'email' => (string)($storedEmail ?? ''),
+        ]);
+    } catch (PDOException $e) {
+        if ((string)$e->getCode() === '23000') {
+            jsonError('That email address is already registered.', 409);
+        }
+        jsonDbError($e);
     } catch (Throwable $e) {
         jsonDbError($e);
     }

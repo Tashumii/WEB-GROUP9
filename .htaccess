@@ -1,0 +1,24 @@
+# Protect configuration/source artifacts when the project is served from a
+# normal Apache document root. PHP itself already sets the security headers.
+
+# No directory listings anywhere under this project.
+<IfModule mod_autoindex.c>
+    Options -Indexes
+</IfModule>
+
+# Block dotfiles, database dumps, markdown notes, logs, and editor backups.
+<IfModule mod_authz_core.c>
+    <FilesMatch "(^\.|\.(env|sql|sqlite|log|md|ini|bak|old|orig|sh|yml|yaml)$)">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Source-control and tool directories are never public.
+    RewriteRule (^|/)\.(git|env|venv|agents|claude|playwright|taste-skill)(/|$) - [F,L,NC]
+
+    # Internal notes / design documents.
+    RewriteRule ^docs(/|$) - [F,L,NC]
+</IfModule>

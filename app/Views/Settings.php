@@ -7,6 +7,8 @@ $roleKey = (string) ($currentRoleKey ?? '');
 $roleLabel = ucfirst($roleKey);
 $initial = htmlspecialchars(strtoupper(substr($usernameRaw, 0, 2)));
 $isOwner = $roleKey === 'owner';
+$isStaff = $roleKey === 'staff';
+$canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
 ?>
 
 <?php include APPPATH . 'Views/includes/header.php'; ?>
@@ -90,13 +92,20 @@ $isOwner = $roleKey === 'owner';
             <hr class="my-4">
 
             <form id="emailForm" class="row g-3" novalidate>
-                <div class="col-md-8">
+                <div class="col-md-6">
                     <label class="field-label" for="profileEmail">Email address <span class="text-muted fw-normal">(optional)</span></label>
                     <input type="email" id="profileEmail" class="form-control ui-input" maxlength="254" placeholder="you@example.com" autocomplete="email">
-                    <div class="form-text" style="font-size:0.76rem;">Used only to confirm password changes. Leave blank to remove it.</div>
                 </div>
-                <div class="col-md-4 d-flex align-items-end">
-                    <button type="submit" class="btn-ui btn-ui-primary w-100" id="emailBtn">Save email</button>
+                <div class="col-md-3">
+                    <label class="field-label" for="emailCurrentPassword">Current password</label>
+                    <input type="password" id="emailCurrentPassword" class="form-control ui-input" autocomplete="current-password">
+                </div>
+                <div class="col-md-3">
+                    <label class="field-label" for="emailTwoFactorCode">2FA code <span class="text-muted fw-normal">(if enabled)</span></label>
+                    <input type="text" id="emailTwoFactorCode" class="form-control ui-input" inputmode="numeric" maxlength="20" placeholder="Code or recovery">
+                </div>
+                <div class="col-12 d-flex justify-content-end">
+                    <button type="submit" class="btn-ui btn-ui-primary" id="emailBtn">Save email</button>
                 </div>
                 <div class="col-12">
                     <div id="emailMsg" class="alert d-none settings-message" role="alert"></div>
@@ -159,11 +168,15 @@ $isOwner = $roleKey === 'owner';
                 <div id="twoFactorQr" class="mb-3"></div>
                 <p class="form-text" style="font-size:0.76rem;">Secret: <code id="twoFactorSecret"></code></p>
                 <div class="row g-2 mb-3">
-                    <div class="col-md-6">
+                    <div class="col-md-4">
+                        <label class="field-label" for="twoFactorSetupPassword">Current password</label>
+                        <input type="password" id="twoFactorSetupPassword" class="form-control ui-input" autocomplete="current-password">
+                    </div>
+                    <div class="col-md-4">
                         <label class="field-label" for="twoFactorCode">Verification code</label>
                         <input type="text" id="twoFactorCode" class="form-control ui-input" inputmode="numeric" maxlength="6" placeholder="123456">
                     </div>
-                    <div class="col-md-6 d-flex align-items-end">
+                    <div class="col-md-4 d-flex align-items-end">
                         <button type="button" class="btn-ui btn-ui-primary w-100" id="enableTwoFactorBtn">Enable 2FA</button>
                     </div>
                 </div>
@@ -301,10 +314,12 @@ $isOwner = $roleKey === 'owner';
 
 <!-- businesses -->
 <section id="tab-businesses" class="settings-panel" role="tabpanel" aria-labelledby="tabBtn-businesses" tabindex="0">
+    <div id="businessMsg" class="alert d-none settings-message" role="alert"></div>
+
     <div class="ui-card">
         <div class="ui-card-header">
             <h2 class="ui-card-title">Your businesses</h2>
-            <p class="ui-card-subtitle">Switch the active business or create a new one. Creating a business makes you its owner.</p>
+            <p class="ui-card-subtitle"><?= ! $canCreateBusiness ? 'Switch between businesses you belong to.' : 'Switch the active business or create a new one. Creating a business makes you its owner.' ?></p>
         </div>
 
         <div class="ui-card-body p-0">
@@ -326,6 +341,7 @@ $isOwner = $roleKey === 'owner';
         </div>
     </div>
 
+    <?php if ($canCreateBusiness): ?>
     <div class="ui-card">
         <div class="ui-card-header">
             <h2 class="ui-card-title">Create a business</h2>
@@ -333,8 +349,6 @@ $isOwner = $roleKey === 'owner';
         </div>
 
         <div class="ui-card-body">
-            <div id="businessMsg" class="alert d-none settings-message" role="alert"></div>
-
             <form id="createBusinessForm" class="row g-3" novalidate>
                 <div class="col-md-8">
                     <label class="field-label" for="businessNameInput">Business name</label>
@@ -346,6 +360,7 @@ $isOwner = $roleKey === 'owner';
             </form>
         </div>
     </div>
+    <?php endif; ?>
 </section>
 
 <!-- reset password modal -->
@@ -375,6 +390,38 @@ $isOwner = $roleKey === 'owner';
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="btn btn-dark" id="resetPasswordBtn">Reset password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- two-factor auth confirmation modal -->
+<div class="modal fade" id="twoFactorAuthModal" tabindex="-1" aria-labelledby="twoFactorAuthTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="twoFactorAuthForm" novalidate>
+                <div class="modal-header">
+                    <h5 class="modal-title" id="twoFactorAuthTitle">Set up two-factor authentication</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="twoFactorAuthMsg" class="alert alert-danger d-none settings-message" role="alert"></div>
+                    <p class="text-muted settings-message mb-3" id="twoFactorAuthDesc">
+                        Enter your current password to continue.
+                    </p>
+                    <div class="mb-3">
+                        <label class="field-label" for="twoFactorModalPassword">Current password</label>
+                        <input type="password" id="twoFactorModalPassword" class="form-control ui-input" autocomplete="current-password" required>
+                    </div>
+                    <div class="mb-0 d-none" id="twoFactorModalCodeGroup">
+                        <label class="field-label" for="twoFactorModalCode">Authenticator code</label>
+                        <input type="text" id="twoFactorModalCode" class="form-control ui-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-dark" id="twoFactorAuthSubmitBtn">Continue</button>
                 </div>
             </form>
         </div>
@@ -749,12 +796,18 @@ $isOwner = $roleKey === 'owner';
             }
 
             button.disabled = true;
+            var currentPassword = document.getElementById('emailCurrentPassword').value;
+            var twoFactorCode = document.getElementById('emailTwoFactorCode').value.trim();
             Api.post('users', {
                 action: 'update_email',
-                email: email
+                email: email,
+                current_password: currentPassword,
+                two_factor_code: twoFactorCode
             }).then(function (data) {
                 accountEmail = String(data.email || '');
                 applyAccountEmail();
+                document.getElementById('emailCurrentPassword').value = '';
+                document.getElementById('emailTwoFactorCode').value = '';
                 showAlert('emailMsg', 'success', data.message);
             }).catch(function (err) {
                 showAlert('emailMsg', 'danger', err.message);
@@ -859,21 +912,56 @@ $isOwner = $roleKey === 'owner';
         });
     }
 
+    var twoFactorModalEl = document.getElementById('twoFactorAuthModal');
+    var twoFactorAuthForm = document.getElementById('twoFactorAuthForm');
+    var twoFactorModalMode = 'setup';
+
+    function openTwoFactorModal(mode) {
+        twoFactorModalMode = mode;
+        var isRegenerate = mode === 'regenerate';
+        var title = document.getElementById('twoFactorAuthTitle');
+        var desc = document.getElementById('twoFactorAuthDesc');
+        var submitBtn = document.getElementById('twoFactorAuthSubmitBtn');
+        var codeGroup = document.getElementById('twoFactorModalCodeGroup');
+        var codeInput = document.getElementById('twoFactorModalCode');
+        var passwordInput = document.getElementById('twoFactorModalPassword');
+
+        if (title) title.textContent = isRegenerate ? 'Regenerate recovery codes' : 'Set up two-factor authentication';
+        if (desc) {
+            desc.textContent = isRegenerate
+                ? 'Enter your current password and authenticator code to generate new recovery codes.'
+                : 'Enter your current password to set up two-factor authentication.';
+        }
+        if (submitBtn) submitBtn.textContent = isRegenerate ? 'Regenerate codes' : 'Continue';
+        if (codeGroup) codeGroup.classList.toggle('d-none', !isRegenerate);
+        if (codeInput) {
+            codeInput.value = '';
+            codeInput.required = isRegenerate;
+        }
+        if (passwordInput) passwordInput.value = '';
+        hideAlert('twoFactorAuthMsg');
+
+        if (twoFactorModalEl) {
+            bootstrap.Modal.getOrCreateInstance(twoFactorModalEl).show();
+        }
+    }
+
+    if (twoFactorModalEl) {
+        twoFactorModalEl.addEventListener('shown.bs.modal', function () {
+            var passwordInput = document.getElementById('twoFactorModalPassword');
+            if (passwordInput) passwordInput.focus();
+        });
+        twoFactorModalEl.addEventListener('hidden.bs.modal', function () {
+            if (twoFactorAuthForm) twoFactorAuthForm.reset();
+            hideAlert('twoFactorAuthMsg');
+        });
+    }
+
     var startTwoFactorBtn = document.getElementById('startTwoFactorBtn');
     if (startTwoFactorBtn) {
         startTwoFactorBtn.addEventListener('click', function () {
             hideAlert('twoFactorMsg');
-            startTwoFactorBtn.disabled = true;
-            Api.post('users', { action: 'two_factor_setup' }).then(function (data) {
-                document.getElementById('twoFactorSetup').classList.remove('d-none');
-                document.getElementById('twoFactorSecret').textContent = data.secret;
-                document.getElementById('twoFactorQr').innerHTML = data.qr_svg;
-                document.getElementById('twoFactorCode').value = '';
-            }).catch(function (err) {
-                showTwoFactorMessage('danger', err.message);
-            }).then(function () {
-                startTwoFactorBtn.disabled = false;
-            });
+            openTwoFactorModal('setup');
         });
     }
 
@@ -882,8 +970,9 @@ $isOwner = $roleKey === 'owner';
         enableTwoFactorBtn.addEventListener('click', function () {
             hideAlert('twoFactorMsg');
             var code = document.getElementById('twoFactorCode').value.trim();
+            var password = (document.getElementById('twoFactorSetupPassword') || {}).value || '';
             enableTwoFactorBtn.disabled = true;
-            Api.post('users', { action: 'two_factor_enable', code: code }).then(function (data) {
+            Api.post('users', { action: 'two_factor_enable', code: code, current_password: password }).then(function (data) {
                 document.getElementById('twoFactorSetup').classList.add('d-none');
                 var box = document.getElementById('recoveryCodesBox');
                 box.classList.remove('d-none');
@@ -923,19 +1012,57 @@ $isOwner = $roleKey === 'owner';
     if (regenerateRecoveryBtn) {
         regenerateRecoveryBtn.addEventListener('click', function () {
             hideAlert('twoFactorMsg');
-            var password = window.prompt('Enter your current password to regenerate recovery codes:');
-            var code = window.prompt('Enter your current authenticator code:');
-            if (password === null || code === null) return;
-            regenerateRecoveryBtn.disabled = true;
-            Api.post('users', { action: 'two_factor_regenerate_recovery', password: password, code: code }).then(function (data) {
-                var box = document.getElementById('recoveryCodesBox');
-                box.classList.remove('d-none');
-                document.getElementById('recoveryCodesList').textContent = (data.recovery_codes || []).join('\n');
-                showTwoFactorMessage('success', data.message);
+            openTwoFactorModal('regenerate');
+        });
+    }
+
+    if (twoFactorAuthForm) {
+        twoFactorAuthForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var passwordInput = document.getElementById('twoFactorModalPassword');
+            var codeInput = document.getElementById('twoFactorModalCode');
+            var submitBtn = document.getElementById('twoFactorAuthSubmitBtn');
+            var password = passwordInput ? passwordInput.value : '';
+            var code = codeInput ? codeInput.value.trim() : '';
+
+            hideAlert('twoFactorAuthMsg');
+            if (!password) {
+                showAlert('twoFactorAuthMsg', 'danger', 'Please enter your current password.');
+                if (passwordInput) passwordInput.focus();
+                return;
+            }
+            if (twoFactorModalMode === 'regenerate' && !code) {
+                showAlert('twoFactorAuthMsg', 'danger', 'Please enter your current authenticator code.');
+                if (codeInput) codeInput.focus();
+                return;
+            }
+
+            if (submitBtn) submitBtn.disabled = true;
+            var request = twoFactorModalMode === 'regenerate'
+                ? Api.post('users', { action: 'two_factor_regenerate_recovery', password: password, code: code })
+                : Api.post('users', { action: 'two_factor_setup', current_password: password });
+
+            request.then(function (data) {
+                if (twoFactorModalEl) {
+                    bootstrap.Modal.getOrCreateInstance(twoFactorModalEl).hide();
+                }
+                if (twoFactorModalMode === 'regenerate') {
+                    var box = document.getElementById('recoveryCodesBox');
+                    box.classList.remove('d-none');
+                    document.getElementById('recoveryCodesList').textContent = (data.recovery_codes || []).join('\n');
+                    showTwoFactorMessage('success', data.message);
+                } else {
+                    document.getElementById('twoFactorSetup').classList.remove('d-none');
+                    document.getElementById('twoFactorSecret').textContent = data.secret;
+                    document.getElementById('twoFactorQr').innerHTML = data.qr_svg;
+                    document.getElementById('twoFactorCode').value = '';
+                    var pw = document.getElementById('twoFactorSetupPassword');
+                    if (pw) pw.value = password;
+                }
             }).catch(function (err) {
-                showTwoFactorMessage('danger', err.message);
+                showAlert('twoFactorAuthMsg', 'danger', err.message);
             }).then(function () {
-                regenerateRecoveryBtn.disabled = false;
+                if (submitBtn) submitBtn.disabled = false;
             });
         });
     }
@@ -1022,26 +1149,29 @@ $isOwner = $roleKey === 'owner';
     });
 
     // create business
-    document.getElementById('createBusinessForm').addEventListener('submit', function (event) {
-        event.preventDefault();
-        var input = document.getElementById('businessNameInput');
-        var name = input.value.trim();
-        var button = document.getElementById('createBusinessBtn');
+    var createBusinessForm = document.getElementById('createBusinessForm');
+    if (createBusinessForm) {
+        createBusinessForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var input = document.getElementById('businessNameInput');
+            var name = input.value.trim();
+            var button = document.getElementById('createBusinessBtn');
 
-        hideAlert('businessMsg');
-        if (!name) {
-            showAlert('businessMsg', 'danger', 'Please enter a business name.');
-            return;
-        }
+            hideAlert('businessMsg');
+            if (!name) {
+                showAlert('businessMsg', 'danger', 'Please enter a business name.');
+                return;
+            }
 
-        button.disabled = true;
-        Api.post('businesses', { action: 'create', name: name }).then(function () {
-            window.location.reload();
-        }).catch(function (err) {
-            showAlert('businessMsg', 'danger', err.message);
-            button.disabled = false;
+            button.disabled = true;
+            Api.post('businesses', { action: 'create', name: name }).then(function () {
+                window.location.reload();
+            }).catch(function (err) {
+                showAlert('businessMsg', 'danger', err.message);
+                button.disabled = false;
+            });
         });
-    });
+    }
 
     var initialTab = (window.location.hash || '').replace(/^#/, '').replace(/[^a-z0-9_-]/gi, '');
     if (initialTab) {

@@ -38,14 +38,61 @@ class Pages extends BaseController
         }
         $username = trim((string) $this->request->getPost('username'));
         $password = (string) $this->request->getPost('password');
+        $twoFactorCode = trim((string) $this->request->getPost('two_factor_code'));
+        $recoveryCode = trim((string) $this->request->getPost('recovery_code'));
+        $pending = $this->auth->getPendingTwoFactorLogin();
+
+        if ($pending !== null && ($twoFactorCode !== '' || $recoveryCode !== '')) {
+            if ($username === '') {
+                return view('login', [
+                    'csrfToken' => $this->auth->csrfToken(),
+                    'errorMessage' => 'Please enter your username.',
+                    'twoFactorRequired' => true,
+                ]);
+            }
+            try {
+                $result = $this->auth->completeLoginTwoFactor($username, $recoveryCode, $twoFactorCode);
+                $this->auth->recordAuthAttempt('login', $username, true);
+                $this->auth->revokeUserSessions((int) $result['user']['id'], $this->auth->sessionHash());
+                $this->auth->establishUserSession($result['user'], $result['memberships']);
+                return redirect()->to($this->signedInDestination());
+            } catch (\App\Exceptions\ApiException $e) {
+                $this->auth->recordAuthAttempt('login', $username, false);
+                return view('login', [
+                    'csrfToken' => $this->auth->csrfToken(),
+                    'errorMessage' => $e->getMessage(),
+                    'twoFactorRequired' => true,
+                    'pendingUsername' => $username,
+                ]);
+            } catch (\Throwable $e) {
+                log_message('error', '[SalesTracker] login 2FA verify failed: {message}', ['message' => $e->getMessage()]);
+                return view('login', [
+                    'csrfToken' => $this->auth->csrfToken(),
+                    'errorMessage' => 'Connection error. Please try again.',
+                    'twoFactorRequired' => true,
+                    'pendingUsername' => $username,
+                ]);
+            }
+        }
+
         if ($username === '' || $password === '') {
             return view('login', ['csrfToken' => $this->auth->csrfToken(), 'errorMessage' => 'Please enter both username and password.']);
         }
         if ($this->auth->isLoginRateLimited($username)) {
             return view('login', ['csrfToken' => $this->auth->csrfToken(), 'errorMessage' => 'Too many login attempts. Please try again in 15 minutes.']);
         }
+
         try {
             $result = $this->auth->authenticate($username, $password);
+            if (! empty($result['two_factor_pending'])) {
+                // Password is correct but the account has two-factor enabled: show the challenge.
+                return view('login', [
+                    'csrfToken' => $this->auth->csrfToken(),
+                    'errorMessage' => 'Enter your two-factor code to finish signing in.',
+                    'twoFactorRequired' => true,
+                    'pendingUsername' => $username,
+                ]);
+            }
             $this->auth->recordAuthAttempt('login', $username, true);
             $this->auth->establishUserSession($result['user'], $result['memberships']);
             return redirect()->to($this->signedInDestination());
@@ -198,8 +245,9 @@ class Pages extends BaseController
             return redirect()->to(site_url('login'));
         }
         $session = service('session');
+        $userId = (int) $session->get('user_id');
         $businessId = (int) ($session->get('business_id') ?? 0);
-        $role = $businessId > 0 ? $this->auth->membershipRole((int) $session->get('user_id'), $businessId) : null;
+        $role = $businessId > 0 ? $this->auth->membershipRole($userId, $businessId) : null;
         return view('Settings', [
             'csrfToken' => $this->auth->csrfToken(),
             'pageTitle' => 'Settings',
@@ -208,6 +256,7 @@ class Pages extends BaseController
             'currentRoleKey' => $role ?? '',
             'currentUsername' => (string) ($session->get('username') ?? 'User'),
             'businessName' => $businessId > 0 ? $this->businessName($businessId) : '',
+            'canCreateBusiness' => ! $this->auth->hasStaffMembership($userId),
         ]);
     }
 

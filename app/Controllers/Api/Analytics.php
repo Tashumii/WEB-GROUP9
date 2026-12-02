@@ -16,6 +16,7 @@ class Analytics extends ApiController
         }
 
         return $this->dispatch(function (array $body, ?int $userId, ?int $businessId) {
+            $this->auth->requireRole((int) $businessId, ['owner', 'admin']);
             $dateFrom = trim((string) ($this->request->getGet('date_from') ?? $this->request->getGet('from') ?? ''));
             $dateTo = trim((string) ($this->request->getGet('date_to') ?? $this->request->getGet('to') ?? ''));
             $compare = $this->request->getGet('compare') === 'true';
@@ -95,16 +96,7 @@ class Analytics extends ApiController
                 if ($allowedIds === []) {
                     throw new ApiException('No business assigned to this account', 403);
                 }
-                $placeholders = implode(',', array_fill(0, count($allowedIds), '?'));
-                $comparisonRows = $this->db->query(
-                    "SELECT b.id AS business_id, b.name AS business_name,
-                     COALESCE(SUM(s.total), 0) AS total_revenue, COUNT(s.id) AS sales_count,
-                     COALESCE(SUM(CASE WHEN s.item_type = 'product' THEN s.total ELSE 0 END), 0) AS product_revenue,
-                     COALESCE(SUM(CASE WHEN s.item_type = 'service' THEN s.total ELSE 0 END), 0) AS service_revenue
-                     FROM businesses b LEFT JOIN sales s ON s.business_id = b.id AND DATE(s.sold_at) BETWEEN ? AND ?
-                     WHERE b.id IN ({$placeholders}) GROUP BY b.id, b.name ORDER BY b.id ASC",
-                    array_merge([$dateFrom, $dateTo], $allowedIds)
-                )->getResultArray();
+                $comparisonRows = $saleModel->comparisonByBusinesses($allowedIds, $dateFrom, $dateTo);
                 foreach ($comparisonRows as $row) {
                     $comparison[] = [
                         'business_id' => (int) $row['business_id'],

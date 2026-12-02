@@ -10,8 +10,11 @@ use App\Models\SaleModel;
 
 class AI extends ApiController
 {
-    /** Max AI requests per user per minute. Each one holds a PHP worker for up to two minutes. */
+    /** Max AI requests per user per minute. */
     private const RATE_LIMIT_PER_MINUTE = 6;
+
+    /** Max seconds to wait for an OpenCode response before aborting. */
+    private const OPENCODE_WAIT_SECONDS = 45;
 
     /** Max length of the advice text returned to the browser. */
     private const MAX_ADVICE_LENGTH = 4000;
@@ -128,7 +131,7 @@ class AI extends ApiController
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                 curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
                 curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
-                curl_setopt($ch, CURLOPT_TIMEOUT, 120);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 15);
                 curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
                 if ($payload !== null) {
                     curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
@@ -150,32 +153,105 @@ class AI extends ApiController
                 throw new ApiException('Failed to create OpenCode session', 502);
             }
 
-            $msgBody = ['parts' => [['type' => 'text', 'text' => $prompt]]];
-            if ($model !== '') {
-                $msgBody['model'] = $model;
-            }
-            $send = $call('POST', '/session/' . rawurlencode($sid) . '/message', json_encode($msgBody));
-            if ($send['code'] < 200 || $send['code'] >= 300) {
-                $call('DELETE', '/session/' . rawurlencode($sid));
-                throw new ApiException('OpenCode request failed: ' . ($send['error'] ?: 'HTTP ' . $send['code']), 502);
-            }
-            $msg = json_decode((string) $send['body'], true);
-
+            $encodedSid = rawurlencode((string) $sid);
             $advice = '';
-            if (is_array($msg)) {
-                foreach (($msg['parts'] ?? []) as $part) {
-                    if (($part['type'] ?? '') === 'text' && isset($part['text'])) {
-                        $advice .= $part['text'];
+            $usedModel = $model !== '' ? $model : 'default';
+
+            try {
+                $msgBody = [
+                    'tools' => ['*' => false],
+                    'parts' => [['type' => 'text', 'text' => $prompt]],
+                ];
+                if ($model !== '' && str_contains($model, '/')) {
+                    [$providerId, $modelId] = explode('/', $model, 2);
+                    if ($providerId !== '' && $modelId !== '') {
+                        $msgBody['model'] = ['providerID' => $providerId, 'modelID' => $modelId];
                     }
                 }
+
+                $send = $call('POST', '/session/' . $encodedSid . '/prompt_async', json_encode($msgBody));
+                if ($send['code'] < 200 || $send['code'] >= 300) {
+                    throw new ApiException('OpenCode request failed: ' . ($send['error'] ?: 'HTTP ' . $send['code']), 502);
+                }
+
+                $deadline = microtime(true) + self::OPENCODE_WAIT_SECONDS;
+                $assistantMsg = null;
+
+                while (microtime(true) < $deadline) {
+                    usleep(350000);
+
+                    $statusRes = $call('GET', '/session/status');
+                    if ($statusRes['code'] >= 200 && $statusRes['code'] < 300) {
+                        $statuses = json_decode((string) $statusRes['body'], true);
+                        $sessionStatus = is_array($statuses) ? ($statuses[$sid] ?? null) : null;
+
+                        if (is_array($sessionStatus)) {
+                            if (($sessionStatus['type'] ?? '') === 'retry') {
+                                $retryMsg = trim((string) ($sessionStatus['message'] ?? ''));
+                                throw new ApiException(
+                                    $retryMsg !== '' ? 'OpenCode provider error: ' . $retryMsg : 'OpenCode provider is rate-limited or unavailable.',
+                                    502
+                                );
+                            }
+                            continue;
+                        }
+                    }
+
+                    $msgsRes = $call('GET', '/session/' . $encodedSid . '/message');
+                    if ($msgsRes['code'] < 200 || $msgsRes['code'] >= 300) {
+                        continue;
+                    }
+                    $msgs = json_decode((string) $msgsRes['body'], true);
+                    if (! is_array($msgs)) {
+                        continue;
+                    }
+
+                    for ($i = count($msgs) - 1; $i >= 0; $i--) {
+                        if (($msgs[$i]['info']['role'] ?? '') === 'assistant') {
+                            $assistantMsg = $msgs[$i];
+                            break;
+                        }
+                    }
+                    if ($assistantMsg === null) {
+                        continue;
+                    }
+
+                    $msgError = $assistantMsg['info']['error'] ?? null;
+                    if (is_array($msgError)) {
+                        $errText = trim((string) ($msgError['data']['message'] ?? $msgError['message'] ?? $msgError['name'] ?? 'OpenCode returned an error.'));
+                        throw new ApiException('OpenCode provider error: ' . $errText, 502);
+                    }
+
+                    $completed = ! empty($assistantMsg['info']['time']['completed']);
+                    $text = '';
+                    foreach (($assistantMsg['parts'] ?? []) as $part) {
+                        if (($part['type'] ?? '') === 'text' && isset($part['text'])) {
+                            $text .= $part['text'];
+                        }
+                    }
+
+                    if ($completed) {
+                        $advice = trim($text);
+                        if ($advice === '') {
+                            throw new ApiException('No advice returned from OpenCode', 502);
+                        }
+                        $prov = (string) ($assistantMsg['info']['providerID'] ?? '');
+                        $mod = (string) ($assistantMsg['info']['modelID'] ?? '');
+                        if ($prov !== '' && $mod !== '') {
+                            $usedModel = $prov . '/' . $mod;
+                        }
+                        break;
+                    }
+                }
+
+                if ($advice === '') {
+                    throw new ApiException('OpenCode timed out waiting for a response. Check your configured AI model.', 504);
+                }
+            } finally {
+                $call('POST', '/session/' . $encodedSid . '/abort');
+                $call('DELETE', '/session/' . $encodedSid);
             }
 
-            $call('DELETE', '/session/' . rawurlencode($sid));
-
-            $advice = trim($advice);
-            if ($advice === '') {
-                throw new ApiException('No advice returned from OpenCode', 502);
-            }
             if (mb_strlen($advice, 'UTF-8') > self::MAX_ADVICE_LENGTH) {
                 $advice = rtrim(mb_substr($advice, 0, self::MAX_ADVICE_LENGTH, 'UTF-8')) . '...';
             }
@@ -187,7 +263,7 @@ class AI extends ApiController
                 'name' => $row['name'],
                 'current_price' => (float) $row['price'],
                 'advice' => $advice,
-                'model' => $model !== '' ? $model : 'default',
+                'model' => $usedModel,
             ]);
         });
     }

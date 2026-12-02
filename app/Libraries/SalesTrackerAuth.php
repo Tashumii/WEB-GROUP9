@@ -3,6 +3,7 @@
 namespace App\Libraries;
 
 use App\Exceptions\ApiException;
+use App\Libraries\TwoFactorAuth;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\Session\Session;
@@ -14,14 +15,21 @@ class SalesTrackerAuth
     private BaseConnection $db;
     private Session $session;
     private IncomingRequest $request;
+    private TwoFactorAuth $twoFactor;
     private ?int $validatedUserId = null;
 
-    public function __construct(?BaseConnection $db = null, ?Session $session = null, ?IncomingRequest $request = null)
+    public function __construct(?BaseConnection $db = null, ?Session $session = null, ?IncomingRequest $request = null, ?TwoFactorAuth $twoFactor = null)
     {
         $this->db = $db ?? Database::connect();
         $this->session = $session ?? service('session');
         $this->request = $request ?? service('request');
+        $this->twoFactor = $twoFactor ?? new TwoFactorAuth();
         date_default_timezone_set('Asia/Manila');
+        // Match ApiController's +08:00 session timezone so TIMESTAMP columns (e.g. user_sessions.expires_at)
+        // align with PHP's Asia/Manila date()/strtotime() across page and API controllers.
+        if ($this->db->getPlatform() === 'MySQLi') {
+            $this->db->query("SET time_zone = '+08:00'");
+        }
     }
 
     public function session(): Session
@@ -132,6 +140,16 @@ class SalesTrackerAuth
             [$userId, $businessId]
         )->getRowArray();
         return $row ? (string) $row['role'] : null;
+    }
+
+    public function hasStaffMembership(int $userId): bool
+    {
+        foreach ($this->memberships($userId) as $membership) {
+            if ($membership['role'] === 'staff') {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function activeBusinessId(): int
@@ -290,6 +308,146 @@ class SalesTrackerAuth
         return $this->recentAttemptCount('register', $this->clientIp(), 3600) >= 5;
     }
 
+    /** Pending two-factor state for an in-progress login. Returns null when absent or expired. */
+    public function getPendingTwoFactorLogin(): ?array
+    {
+        $secret = $this->session->get('pending_2fa_login_secret');
+        if (! is_string($secret) || $secret === '') {
+            return null;
+        }
+        $expires = (int) ($this->session->get('pending_2fa_login_expires') ?? 0);
+        if ($expires < time()) {
+            $this->clearPendingTwoFactorLogin();
+            return null;
+        }
+        return [
+            'user_id' => (int) ($this->session->get('pending_2fa_login_user_id') ?? 0),
+            'secret' => $secret,
+            'expires' => $expires,
+        ];
+    }
+
+    public function clearPendingTwoFactorLogin(): void
+    {
+        $this->session->remove(['pending_2fa_login_secret', 'pending_2fa_login_expires', 'pending_2fa_login_user_id']);
+    }
+
+    public function isTwoFactorLoginRateLimited(int $userId): bool
+    {
+        $key = '2fa:login:' . $userId;
+        $row = $this->db->query('SELECT window_start, hits FROM rate_limits WHERE limit_key = ? LIMIT 1', [$key])->getRowArray();
+        if (! $row) {
+            return false;
+        }
+        $windowStart = strtotime((string) $row['window_start']);
+        if ($windowStart === false || time() - $windowStart > 900) {
+            return false;
+        }
+        return (int) ($row['hits'] ?? 0) >= 5;
+    }
+
+    public function recordTwoFactorLoginFailure(int $userId): void
+    {
+        $key = '2fa:login:' . $userId;
+        $row = $this->db->query('SELECT window_start, hits FROM rate_limits WHERE limit_key = ? LIMIT 1', [$key])->getRowArray();
+        if (! $row) {
+            $this->db->query('INSERT INTO rate_limits (limit_key, window_start, hits) VALUES (?, NOW(), 1) ON DUPLICATE KEY UPDATE window_start = NOW(), hits = 1', [$key]);
+            return;
+        }
+        $windowStart = strtotime((string) $row['window_start']);
+        if ($windowStart === false || time() - $windowStart > 900) {
+            $this->db->query('UPDATE rate_limits SET window_start = NOW(), hits = 1 WHERE limit_key = ?', [$key]);
+            return;
+        }
+        $this->db->query('UPDATE rate_limits SET hits = hits + 1 WHERE limit_key = ?', [$key]);
+    }
+
+    public function isTwoFactorActionRateLimited(int $userId): bool
+    {
+        $key = '2fa:user:' . $userId;
+        $row = $this->db->query('SELECT window_start, hits FROM rate_limits WHERE limit_key = ? LIMIT 1', [$key])->getRowArray();
+        if (! $row) {
+            return false;
+        }
+        $windowStart = strtotime((string) $row['window_start']);
+        if ($windowStart === false || time() - $windowStart > 900) {
+            return false;
+        }
+        return (int) ($row['hits'] ?? 0) >= 5;
+    }
+
+    public function recordTwoFactorActionFailure(int $userId): void
+    {
+        $key = '2fa:user:' . $userId;
+        $row = $this->db->query('SELECT window_start, hits FROM rate_limits WHERE limit_key = ? LIMIT 1', [$key])->getRowArray();
+        if (! $row) {
+            $this->db->query('INSERT INTO rate_limits (limit_key, window_start, hits) VALUES (?, NOW(), 1) ON DUPLICATE KEY UPDATE window_start = NOW(), hits = 1', [$key]);
+            return;
+        }
+        $windowStart = strtotime((string) $row['window_start']);
+        if ($windowStart === false || time() - $windowStart > 900) {
+            $this->db->query('UPDATE rate_limits SET window_start = NOW(), hits = 1 WHERE limit_key = ?', [$key]);
+            return;
+        }
+        $this->db->query('UPDATE rate_limits SET hits = hits + 1 WHERE limit_key = ?', [$key]);
+    }
+
+    /** Verifies a TOTP or recovery code for an in-progress login and returns the user with memberships. */
+    public function completeLoginTwoFactor(string $username, string $recoveryCode, string $totpCode): array
+    {
+        $pending = $this->getPendingTwoFactorLogin();
+        $userId = $pending !== null ? (int) ($pending['user_id'] ?? 0) : 0;
+        if ($userId <= 0) {
+            throw new ApiException('Two-factor authentication is required. Please sign in again.', 401);
+        }
+        if ($this->isTwoFactorLoginRateLimited($userId)) {
+            throw new ApiException('Too many two-factor attempts. Please try again in 15 minutes.', 429);
+        }
+        $user = $this->db->query(
+            'SELECT id, username, email, password_hash, is_active, must_change_password, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, two_factor_last_used FROM users WHERE id = ? LIMIT 1',
+            [$userId]
+        )->getRowArray();
+        if (! $user || (int) $user['is_active'] !== 1) {
+            throw new ApiException('Invalid username or password.', 401);
+        }
+
+        $valid = false;
+        if ($recoveryCode !== '') {
+            $hashes = json_decode((string) ($user['two_factor_recovery_codes'] ?? '[]'), true);
+            if (! is_array($hashes)) {
+                $hashes = [];
+            }
+            $index = $this->twoFactor->verifyRecoveryCode($recoveryCode, $hashes);
+            if ($index >= 0) {
+                array_splice($hashes, $index, 1);
+                $this->db->table('users')->where('id', $userId)->update([
+                    'two_factor_recovery_codes' => json_encode(array_values($hashes)),
+                ]);
+                $valid = true;
+            }
+        }
+        if (! $valid) {
+            $secret = $this->twoFactor->decryptSecret((string) ($pending['secret'] ?? ''));
+            $timestamp = $this->twoFactor->verifyCode($secret, $totpCode, $user['two_factor_last_used'] !== null ? (int) $user['two_factor_last_used'] : null);
+            if ($timestamp === false) {
+                $this->recordTwoFactorLoginFailure($userId);
+                throw new ApiException('Invalid two-factor code.', 400);
+            }
+            $this->db->table('users')->where('id', $userId)->update([
+                'two_factor_last_used' => (int) $timestamp,
+            ]);
+            $valid = true;
+        }
+
+        $this->clearPendingTwoFactorLogin();
+        $this->db->table('users')->where('id', $userId)->update([
+            'last_login_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $memberships = $this->memberships($userId);
+        return ['user' => $user, 'memberships' => $memberships];
+    }
+
     public function authenticate(string $username, string $password): array
     {
         $user = $this->db->query(
@@ -309,6 +467,18 @@ class SalesTrackerAuth
         }
 
         $memberships = $this->memberships((int) $user['id']);
+
+        if ((int) ($user['two_factor_enabled'] ?? 0) === 1) {
+            // Two-factor is required: hold the login in a short-lived pending state
+            // and only start the session once a valid TOTP or recovery code is verified.
+            $this->session->set([
+                'pending_2fa_login_secret' => (string) $user['two_factor_secret'],
+                'pending_2fa_login_expires' => time() + 300,
+                'pending_2fa_login_user_id' => (int) $user['id'],
+            ]);
+            return ['user' => $user, 'memberships' => $memberships, 'two_factor_pending' => true];
+        }
+
         $this->db->table('users')->where('id', (int) $user['id'])->update([
             'last_login_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
@@ -319,24 +489,17 @@ class SalesTrackerAuth
     public function enforceApiRateLimit(): void
     {
         $key = 'ip:' . $this->clientIp();
-        $row = $this->db->query('SELECT window_start, hits FROM rate_limits WHERE limit_key = ? LIMIT 1', [$key])->getRowArray();
-        if (! $row) {
-            $this->db->query(
-                'INSERT INTO rate_limits (limit_key, window_start, hits) VALUES (?, NOW(), 1) ON DUPLICATE KEY UPDATE window_start = NOW(), hits = 1',
-                [$key]
-            );
-            return;
-        }
-
-        $windowStart = strtotime((string) $row['window_start']);
-        if ($windowStart === false || time() - $windowStart > 60) {
-            $this->db->query('UPDATE rate_limits SET window_start = NOW(), hits = 1 WHERE limit_key = ?', [$key]);
-            return;
-        }
-        if ((int) $row['hits'] >= 300) {
+        $this->db->query(
+            "INSERT INTO rate_limits (limit_key, window_start, hits) VALUES (?, NOW(), 1)
+             ON DUPLICATE KEY UPDATE
+                hits = IF(window_start < NOW() - INTERVAL 60 SECOND, 1, hits + 1),
+                window_start = IF(window_start < NOW() - INTERVAL 60 SECOND, NOW(), window_start)",
+            [$key]
+        );
+        $row = $this->db->query('SELECT hits FROM rate_limits WHERE limit_key = ? LIMIT 1', [$key])->getRowArray();
+        if ($row && (int) ($row['hits'] ?? 0) > 300) {
             throw new ApiException('Too many requests. Please slow down and try again in a moment.', 429);
         }
-        $this->db->query('UPDATE rate_limits SET hits = hits + 1 WHERE limit_key = ?', [$key]);
     }
 
     public function destroySession(): void

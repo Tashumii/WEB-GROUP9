@@ -21,6 +21,7 @@ class Sales extends ApiController
         }
 
         return $this->dispatch(function (array $body, ?int $userId, ?int $businessId) {
+            $this->auth->requireRole((int) $businessId, ['owner', 'admin']);
             $range = trim((string) ($this->request->getGet('range') ?? 'all'));
             $dateFrom = trim((string) ($this->request->getGet('date_from') ?? $this->request->getGet('from') ?? ''));
             $dateTo = trim((string) ($this->request->getGet('date_to') ?? $this->request->getGet('to') ?? ''));
@@ -34,44 +35,8 @@ class Sales extends ApiController
                 throw new ApiException('date_from cannot be after date_to', 400);
             }
 
-            $where = ['s.business_id = ?'];
-            $params = [(int) $businessId];
-            if ($range === 'today') {
-                $where[] = 'DATE(s.sold_at) = CURDATE()';
-            } elseif ($range === 'week') {
-                $where[] = 's.sold_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)';
-            } elseif ($range === 'month') {
-                $where[] = 'MONTH(s.sold_at) = MONTH(CURDATE()) AND YEAR(s.sold_at) = YEAR(CURDATE())';
-            } elseif ($dateFrom !== '' && $dateTo !== '') {
-                $where[] = 'DATE(s.sold_at) BETWEEN ? AND ?';
-                $params[] = $dateFrom;
-                $params[] = $dateTo;
-            } elseif ($dateFrom !== '') {
-                $where[] = 'DATE(s.sold_at) >= ?';
-                $params[] = $dateFrom;
-            } elseif ($dateTo !== '') {
-                $where[] = 'DATE(s.sold_at) <= ?';
-                $params[] = $dateTo;
-            }
-            if (in_array($type, ['product', 'service'], true)) {
-                $where[] = 's.item_type = ?';
-                $params[] = $type;
-            }
 
-            $saleModel = new SaleModel();
-            $sql = "SELECT s.id, s.business_id, s.item_type, s.item_id, s.quantity, s.unit_price, s.total, s.sold_at,
-                    CASE WHEN s.item_type = 'product' THEN COALESCE(p.name, 'Unknown Product')
-                         WHEN s.item_type = 'service' THEN COALESCE(sv.name, 'Unknown Service') ELSE 'Unknown' END AS item_name
-                    FROM sales s LEFT JOIN products p ON s.item_type = 'product' AND s.item_id = p.id AND p.business_id = s.business_id
-                    LEFT JOIN services sv ON s.item_type = 'service' AND s.item_id = sv.id AND sv.business_id = s.business_id
-                    WHERE " . implode(' AND ', $where);
-            if ($search !== '') {
-                $sql .= " AND ((s.item_type = 'product' AND p.name LIKE ?) OR (s.item_type = 'service' AND sv.name LIKE ?))";
-                $escaped = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%';
-                $params[] = $escaped;
-                $params[] = $escaped;
-            }
-            $rows = $saleModel->db->query($sql . ' ORDER BY s.sold_at DESC, s.id DESC', $params)->getResultArray();
+            $rows = (new SaleModel())->listHistory((int) $businessId, $range, $dateFrom, $dateTo, $type, $search);
 
             $formatted = [];
             $total = 0.0;

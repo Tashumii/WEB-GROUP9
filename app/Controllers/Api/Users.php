@@ -120,21 +120,27 @@ class Users extends ApiController
         $this->db->transBegin();
         try {
         if ((int) ($row['two_factor_enabled'] ?? 0) === 1) {
+            if ($this->auth->isTwoFactorActionRateLimited($userId)) {
+                $this->db->transRollback();
+                throw new ApiException('Too many two-factor attempts. Please try again in 15 minutes.', 429);
+            }
             $valid2fa = false;
             $updatedRecoveryCodes = null;
             $newLastUsed = null;
-            if ($recoveryCode !== '') {
+            $codeInput = $recoveryCode !== '' ? $recoveryCode : $twoFactorCode;
+            if ($recoveryCode !== '' || ($twoFactorCode !== '' && ! preg_match('/^\d{6}$/', $twoFactorCode))) {
                 $hashes = json_decode((string) ($row['two_factor_recovery_codes'] ?? '[]'), true);
                 if (! is_array($hashes)) {
                     $hashes = [];
                 }
-                $index = $this->twoFactor->verifyRecoveryCode($recoveryCode, $hashes);
+                $index = $this->twoFactor->verifyRecoveryCode($codeInput, $hashes);
                 if ($index >= 0) {
                     $valid2fa = true;
                     array_splice($hashes, $index, 1);
                     $updatedRecoveryCodes = $hashes;
                 }
-            } else {
+            }
+            if (! $valid2fa) {
                 try {
                     $secret = $this->twoFactor->decryptSecret((string) $row['two_factor_secret']);
                 } catch (\Throwable $e) {
@@ -148,6 +154,7 @@ class Users extends ApiController
                 }
             }
             if (! $valid2fa) {
+                $this->auth->recordTwoFactorActionFailure($userId);
                 throw new ApiException('Invalid two-factor authentication code.', 400);
             }
             if ($newLastUsed !== null) {
@@ -190,8 +197,66 @@ class Users extends ApiController
     private function updateEmail(array $body, int $userId)
     {
         $email = $this->inputString($body, 'email', 254);
+        $currentPassword = (string) ($body['current_password'] ?? '');
+        $twoFactorCode = (string) ($body['two_factor_code'] ?? '');
+        $recoveryCode = (string) ($body['recovery_code'] ?? '');
+
         if (($error = $this->validateEmail($email)) !== null) {
             throw new ApiException($error, 400);
+        }
+        if ($currentPassword === '') {
+            throw new ApiException('Current password is required.', 400);
+        }
+
+        $userModel = new UserModel();
+        $row = $userModel->select('password_hash, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, two_factor_last_used')->where('id', $userId)->first();
+        if (! $row || ! password_verify($currentPassword, (string) $row['password_hash'])) {
+            throw new ApiException('Current password is incorrect.', 400);
+        }
+
+        if ((int) ($row['two_factor_enabled'] ?? 0) === 1) {
+            if ($this->auth->isTwoFactorActionRateLimited($userId)) {
+                throw new ApiException('Too many two-factor attempts. Please try again in 15 minutes.', 429);
+            }
+            $valid2fa = false;
+            $updatedRecoveryCodes = null;
+            $newLastUsed = null;
+            $codeInput = $recoveryCode !== '' ? $recoveryCode : $twoFactorCode;
+            if ($recoveryCode !== '' || ($twoFactorCode !== '' && ! preg_match('/^\d{6}$/', $twoFactorCode))) {
+                $hashes = json_decode((string) ($row['two_factor_recovery_codes'] ?? '[]'), true);
+                if (! is_array($hashes)) {
+                    $hashes = [];
+                }
+                $index = $this->twoFactor->verifyRecoveryCode($codeInput, $hashes);
+                if ($index >= 0) {
+                    $valid2fa = true;
+                    array_splice($hashes, $index, 1);
+                    $updatedRecoveryCodes = $hashes;
+                }
+            }
+            if (! $valid2fa) {
+                try {
+                    $secret = $this->twoFactor->decryptSecret((string) $row['two_factor_secret']);
+                } catch (\Throwable $e) {
+                    throw new ApiException('Two-factor configuration error. Contact an administrator.', 500);
+                }
+                $lastUsed = $row['two_factor_last_used'] !== null ? (int) $row['two_factor_last_used'] : null;
+                $timestamp = $this->twoFactor->verifyCode($secret, $twoFactorCode, $lastUsed);
+                if ($timestamp !== false) {
+                    $valid2fa = true;
+                    $newLastUsed = (int) $timestamp;
+                }
+            }
+            if (! $valid2fa) {
+                $this->auth->recordTwoFactorActionFailure($userId);
+                throw new ApiException('Invalid two-factor authentication code.', 400);
+            }
+            if ($newLastUsed !== null) {
+                $this->db->table('users')->where('id', $userId)->update(['two_factor_last_used' => $newLastUsed]);
+            }
+            if ($updatedRecoveryCodes !== null) {
+                $this->db->table('users')->where('id', $userId)->update(['two_factor_recovery_codes' => json_encode(array_values($updatedRecoveryCodes))]);
+            }
         }
 
         $storedEmail = $email === '' ? null : $email;
@@ -223,7 +288,7 @@ class Users extends ApiController
     {
         return match ($action) {
             'two_factor_status' => $this->twoFactorStatus($userId),
-            'two_factor_setup' => $this->twoFactorSetup($userId),
+            'two_factor_setup' => $this->twoFactorSetup($body, $userId),
             'two_factor_enable' => $this->twoFactorEnable($body, $userId),
             'two_factor_disable' => $this->twoFactorDisable($body, $userId),
             'two_factor_regenerate_recovery' => $this->twoFactorRegenerateRecovery($body, $userId),
@@ -245,8 +310,18 @@ class Users extends ApiController
         ]);
     }
 
-    private function twoFactorSetup(int $userId)
+    private function twoFactorSetup(array $body, int $userId)
     {
+        $password = (string) ($body['current_password'] ?? $body['password'] ?? '');
+        $userModel = new UserModel();
+        $row = $userModel->select('username, password_hash, two_factor_enabled')->where('id', $userId)->first();
+        if (! $row || ! password_verify($password, (string) $row['password_hash'])) {
+            throw new ApiException('Current password is incorrect.', 400);
+        }
+        if ((int) ($row['two_factor_enabled'] ?? 0) === 1) {
+            throw new ApiException('Two-factor authentication is already enabled.', 400);
+        }
+
         $session = service('session');
         $secret = $this->twoFactor->generateSecret();
         $session->set([
@@ -254,9 +329,7 @@ class Users extends ApiController
             'pending_2fa_secret_expires' => time() + 300,
             'pending_2fa_secret_user' => $userId,
         ]);
-        $userModel = new UserModel();
-        $user = $userModel->select('username')->where('id', $userId)->first();
-        $holder = (string) ($user['username'] ?? 'user');
+        $holder = (string) ($row['username'] ?? 'user');
         $otpAuthUrl = $this->twoFactor->getOtpAuthUrl('Sales Tracker', $holder, $secret);
         $qrSvg = $this->twoFactor->getQRCodeSvg($otpAuthUrl);
         return $this->json([
@@ -269,6 +342,20 @@ class Users extends ApiController
 
     private function twoFactorEnable(array $body, int $userId)
     {
+        $password = (string) ($body['current_password'] ?? $body['password'] ?? '');
+        $code = (string) ($body['code'] ?? '');
+        $userModel = new UserModel();
+        $row = $userModel->select('password_hash, two_factor_enabled')->where('id', $userId)->first();
+        if (! $row || ! password_verify($password, (string) $row['password_hash'])) {
+            throw new ApiException('Current password is incorrect.', 400);
+        }
+        if ((int) ($row['two_factor_enabled'] ?? 0) === 1) {
+            throw new ApiException('Two-factor authentication is already enabled.', 400);
+        }
+        if ($this->auth->isTwoFactorActionRateLimited($userId)) {
+            throw new ApiException('Too many two-factor attempts. Please try again in 15 minutes.', 429);
+        }
+
         $session = service('session');
         if ((int) ($session->get('pending_2fa_secret_user') ?? 0) !== $userId) {
             throw new ApiException('Start setup again before verifying.', 400);
@@ -278,8 +365,8 @@ class Users extends ApiController
             throw new ApiException('Setup expired. Please start again.', 400);
         }
         $secret = (string) $session->get('pending_2fa_secret');
-        $code = (string) ($body['code'] ?? '');
         if ($this->twoFactor->verifyCode($secret, $code) === false) {
+            $this->auth->recordTwoFactorActionFailure($userId);
             throw new ApiException('Invalid authentication code.', 400);
         }
         $recoveryCodes = $this->twoFactor->generateRecoveryCodes();
@@ -312,6 +399,9 @@ class Users extends ApiController
         if ((int) ($row['two_factor_enabled'] ?? 0) !== 1) {
             throw new ApiException('Two-factor authentication is not enabled.', 400);
         }
+        if ($this->auth->isTwoFactorActionRateLimited($userId)) {
+            throw new ApiException('Too many two-factor attempts. Please try again in 15 minutes.', 429);
+        }
         try {
             $secret = $this->twoFactor->decryptSecret((string) $row['two_factor_secret']);
         } catch (\Throwable $e) {
@@ -319,6 +409,7 @@ class Users extends ApiController
         }
         $lastUsed = $row['two_factor_last_used'] !== null ? (int) $row['two_factor_last_used'] : null;
         if ($this->twoFactor->verifyCode($secret, $code, $lastUsed) === false) {
+            $this->auth->recordTwoFactorActionFailure($userId);
             throw new ApiException('Invalid authentication code.', 400);
         }
         $this->db->table('users')->where('id', $userId)->update([
@@ -344,6 +435,9 @@ class Users extends ApiController
         if ((int) ($row['two_factor_enabled'] ?? 0) !== 1) {
             throw new ApiException('Two-factor authentication is not enabled.', 400);
         }
+        if ($this->auth->isTwoFactorActionRateLimited($userId)) {
+            throw new ApiException('Too many two-factor attempts. Please try again in 15 minutes.', 429);
+        }
         try {
             $secret = $this->twoFactor->decryptSecret((string) $row['two_factor_secret']);
         } catch (\Throwable $e) {
@@ -351,6 +445,7 @@ class Users extends ApiController
         }
         $lastUsed = $row['two_factor_last_used'] !== null ? (int) $row['two_factor_last_used'] : null;
         if ($this->twoFactor->verifyCode($secret, $code, $lastUsed) === false) {
+            $this->auth->recordTwoFactorActionFailure($userId);
             throw new ApiException('Invalid authentication code.', 400);
         }
         $recoveryCodes = $this->twoFactor->generateRecoveryCodes();
@@ -386,30 +481,7 @@ class Users extends ApiController
 
         $existing = $this->db->table('users')->where('username', $username)->get()->getRowArray();
         if ($existing) {
-            if ((int) $existing['is_active'] !== 1 || ! password_verify($password, (string) $existing['password_hash'])) {
-                throw new ApiException('That account could not be added. Check the password or contact the administrator.', 409);
-            }
-            $membership = $this->teamMember($businessId, (int) $existing['id']);
-            if ($membership && (int) $membership['is_active'] === 1) {
-                throw new ApiException('That account is already part of this business.', 409);
-            }
-            if ($membership) {
-                $this->db->table('memberships')->where('id', (int) $membership['membership_id'])->update([
-                    'role' => $role,
-                    'is_active' => 1,
-                    'created_by' => $ownerId,
-                ]);
-            } else {
-                $this->db->table('memberships')->insert([
-                    'user_id' => (int) $existing['id'], 'business_id' => $businessId,
-                    'role' => $role, 'created_by' => $ownerId,
-                ]);
-            }
-            return $this->json([
-                'success' => true,
-                'message' => 'Existing account added to this business.',
-                'user_id' => (int) $existing['id'],
-            ]);
+            throw new ApiException('Username already taken.', 409);
         }
 
         $this->db->transBegin();

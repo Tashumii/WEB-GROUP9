@@ -73,6 +73,13 @@
                 </div>
             </div>
 
+            <div class="mb-3 <?= empty($twoFactorRequired) ? 'd-none' : '' ?>" id="twoFactorBlock">
+                <label for="twoFactorCode" class="field-label">Two-factor authentication code</label>
+                <input type="text" id="twoFactorCode" name="two_factor_code" class="form-control ui-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code">
+                <p class="text-muted mb-0 mt-2" style="font-size:0.78rem;">or enter a recovery code</p>
+                <input type="text" id="recoveryCode" name="recovery_code" class="form-control ui-input mt-2" maxlength="50" placeholder="Recovery code">
+            </div>
+
             <p class="text-muted mb-3" style="font-size:0.78rem;">
                 Forgot your password? Ask your business owner or admin to reset it.
             </p>
@@ -113,6 +120,7 @@
     });
 
     // ajax submit
+    var twoFactorMode = <?= ! empty($twoFactorRequired) ? 'true' : 'false' ?>;
     document.getElementById('loginForm').addEventListener('submit', function (e) {
         var user = document.getElementById('username').value.trim();
         var pass = document.getElementById('password').value;
@@ -122,6 +130,53 @@
         if (!user || !pass) return;
 
         e.preventDefault();
+        if (twoFactorMode) {
+            var code = (document.getElementById('twoFactorCode')?.value || '').trim();
+            var recovery = (document.getElementById('recoveryCode')?.value || '').trim();
+            if (!code && !recovery) {
+                alertBox.textContent = 'Enter your two-factor code to finish signing in.';
+                alertBox.classList.remove('d-none');
+                return;
+            }
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Verifying...';
+            alertBox.classList.add('d-none');
+            var csrfMeta2 = document.querySelector('meta[name="csrf-token"]');
+            fetch('<?= site_url('api/auth') ?>', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrfMeta2 ? csrfMeta2.getAttribute('content') : ''
+                },
+                body: JSON.stringify({
+                    action: 'two_factor_verify',
+                    username: user,
+                    code: code,
+                    recovery_code: recovery
+                })
+            })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (data.success) {
+                    var mustChange = data.user && Number(data.user.must_change_password) === 1;
+                    var hasBusiness = Number(data.active_business_id) > 0;
+                    window.location.href = mustChange ? '<?= site_url('settings') ?>' : (!hasBusiness ? '<?= site_url('create-business') ?>' : '<?= site_url('dashboard') ?>');
+                } else {
+                    alertBox.textContent = data.error || 'Invalid two-factor code.';
+                    alertBox.classList.remove('d-none');
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Sign in';
+                }
+            })
+            .catch(function () {
+                alertBox.textContent = 'Connection error. Please try again.';
+                alertBox.classList.remove('d-none');
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Sign in';
+            });
+            return;
+        }
+
         submitBtn.disabled = true;
         submitBtn.textContent = 'Signing in...';
         alertBox.classList.add('d-none');
@@ -142,6 +197,20 @@
         })
         .then(function (res) { return res.json(); })
         .then(function (data) {
+            if (data.success && data.two_factor_required) {
+                // Password accepted, two-factor challenge required.
+                alertBox.classList.add('d-none');
+                var block = document.getElementById('twoFactorBlock');
+                if (block) { block.classList.remove('d-none'); }
+                if (document.getElementById('twoFactorCode')) { document.getElementById('twoFactorCode').value = ''; }
+                if (document.getElementById('recoveryCode')) { document.getElementById('recoveryCode').value = ''; }
+                var codeInput = document.getElementById('twoFactorCode');
+                if (codeInput) { codeInput.focus(); }
+                twoFactorMode = true;
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Sign in';
+                return;
+            }
             if (data.success) {
                 var mustChange = data.user && Number(data.user.must_change_password) === 1;
                 var hasBusiness = Number(data.active_business_id) > 0;

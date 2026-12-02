@@ -84,4 +84,72 @@ class SaleModel extends Model
             [$businessId, $dateFrom, $dateTo]
         )->getResultArray();
     }
+
+    public function listHistory(int $businessId, string $range, string $dateFrom, string $dateTo, string $type, string $search): array
+    {
+        $builder = $this->db->table('sales s')
+            ->select(
+                "s.id, s.business_id, s.item_type, s.item_id, s.quantity, s.unit_price, s.total, s.sold_at,
+                 CASE WHEN s.item_type = 'product' THEN COALESCE(p.name, 'Unknown Product')
+                      WHEN s.item_type = 'service' THEN COALESCE(sv.name, 'Unknown Service') ELSE 'Unknown' END AS item_name",
+                false
+            )
+            ->join('products p', "s.item_type = 'product' AND s.item_id = p.id AND p.business_id = s.business_id", 'left', false)
+            ->join('services sv', "s.item_type = 'service' AND s.item_id = sv.id AND sv.business_id = s.business_id", 'left', false)
+            ->where('s.business_id', $businessId);
+
+        if ($range === 'today') {
+            $builder->where('DATE(s.sold_at) = CURDATE()', null, false);
+        } elseif ($range === 'week') {
+            $builder->where('s.sold_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)', null, false);
+        } elseif ($range === 'month') {
+            $builder->where('MONTH(s.sold_at) = MONTH(CURDATE()) AND YEAR(s.sold_at) = YEAR(CURDATE())', null, false);
+        } elseif ($dateFrom !== '' && $dateTo !== '') {
+            $builder->where('DATE(s.sold_at) >=', $dateFrom);
+            $builder->where('DATE(s.sold_at) <=', $dateTo);
+        } elseif ($dateFrom !== '') {
+            $builder->where('DATE(s.sold_at) >=', $dateFrom);
+        } elseif ($dateTo !== '') {
+            $builder->where('DATE(s.sold_at) <=', $dateTo);
+        }
+        if (in_array($type, ['product', 'service'], true)) {
+            $builder->where('s.item_type', $type);
+        }
+        if ($search !== '') {
+            $builder->groupStart()
+                ->groupStart()->where('s.item_type', 'product')->like('p.name', $search)->groupEnd()
+                ->orGroupStart()->where('s.item_type', 'service')->like('sv.name', $search)->groupEnd()
+                ->groupEnd();
+        }
+
+        return $builder->orderBy('s.sold_at', 'DESC')->orderBy('s.id', 'DESC')->get()->getResultArray();
+    }
+
+    public function comparisonByBusinesses(array $allowedIds, string $dateFrom, string $dateTo): array
+    {
+        $allowedIds = array_values(array_map('intval', $allowedIds));
+        if ($allowedIds === []) {
+            return [];
+        }
+
+        return $this->db->table('businesses b')
+            ->select(
+                "b.id AS business_id, b.name AS business_name,
+                 COALESCE(SUM(s.total), 0) AS total_revenue, COUNT(s.id) AS sales_count,
+                 COALESCE(SUM(CASE WHEN s.item_type = 'product' THEN s.total ELSE 0 END), 0) AS product_revenue,
+                 COALESCE(SUM(CASE WHEN s.item_type = 'service' THEN s.total ELSE 0 END), 0) AS service_revenue",
+                false
+            )
+            ->join(
+                'sales s',
+                's.business_id = b.id AND DATE(s.sold_at) >= ' . $this->db->escape($dateFrom) . ' AND DATE(s.sold_at) <= ' . $this->db->escape($dateTo),
+                'left',
+                false
+            )
+            ->whereIn('b.id', $allowedIds)
+            ->groupBy(['b.id', 'b.name'])
+            ->orderBy('b.id', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
 }

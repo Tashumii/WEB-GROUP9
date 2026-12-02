@@ -34,9 +34,19 @@ class Businesses extends ApiController
             if (($body['action'] ?? '') !== 'create') {
                 throw new ApiException('Unknown action.', 400);
             }
+
+            if ($this->auth->hasStaffMembership($userId)) {
+                throw new ApiException('Staff accounts cannot create a business.', 403);
+            }
+
             $name = $this->inputString($body, 'name', 255);
             if ($name === '') {
                 throw new ApiException('Business name is required.', 400);
+            }
+
+            $ownedCount = $this->db->table('memberships')->where(['user_id' => $userId, 'role' => 'owner', 'is_active' => 1])->countAllResults();
+            if ($ownedCount >= 10) {
+                throw new ApiException('You have reached the maximum number of businesses for this account.', 409);
             }
 
             $businessModel = new BusinessModel();

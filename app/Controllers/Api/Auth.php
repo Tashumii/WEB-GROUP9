@@ -68,6 +68,9 @@ class Auth extends ApiController
             if ($action === 'register') {
                 return $this->register($body);
             }
+            if ($action === 'two_factor_verify') {
+                return $this->twoFactorVerify($body);
+            }
             $userId = $this->auth->requireUser();
             if ($action === 'logout') {
                 $this->auth->logout();
@@ -111,7 +114,58 @@ class Auth extends ApiController
             throw $e;
         }
 
+        if (! empty($result['two_factor_pending'])) {
+            // Password is correct but the account has two-factor enabled: challenge instead of establishing a session.
+            return $this->json([
+                'success' => true,
+                'message' => 'Two-factor authentication required. Enter your code to continue.',
+                'two_factor_required' => true,
+                'two_factor_enabled' => true,
+                'user' => [
+                    'id' => (int) $result['user']['id'],
+                    'username' => $result['user']['username'],
+                    'email' => (string) ($result['user']['email'] ?? ''),
+                    'must_change_password' => (int) ($result['user']['must_change_password'] ?? 0),
+                ],
+                'active_business_id' => (int) (service('session')->get('business_id') ?? 0),
+                'active_role' => service('session')->get('role'),
+                'businesses' => $this->formatMemberships($result['memberships']),
+                'csrf_token' => $this->auth->csrfToken(),
+            ]);
+        }
+
         $this->auth->recordAuthAttempt('login', $username, true);
+        $this->auth->establishUserSession($result['user'], $result['memberships']);
+        return $this->json([
+            'success' => true,
+            'message' => 'Login successful.',
+            'user' => [
+                'id' => (int) $result['user']['id'],
+                'username' => $result['user']['username'],
+                'email' => (string) ($result['user']['email'] ?? ''),
+                'must_change_password' => (int) ($result['user']['must_change_password'] ?? 0),
+            ],
+            'active_business_id' => (int) (service('session')->get('business_id') ?? 0),
+            'active_role' => service('session')->get('role'),
+            'businesses' => $this->formatMemberships($result['memberships']),
+            'csrf_token' => $this->auth->csrfToken(),
+        ]);
+    }
+
+    private function twoFactorVerify(array $body)
+    {
+        $username = $this->inputString($body, 'username', 50);
+        $recoveryCode = (string) ($body['recovery_code'] ?? '');
+        $totpCode = (string) ($body['code'] ?? '');
+        if ($username === '' || ($recoveryCode === '' && $totpCode === '')) {
+            throw new ApiException('A two-factor code or recovery code is required.', 400);
+        }
+
+        $result = $this->auth->completeLoginTwoFactor($username, $recoveryCode, $totpCode);
+        $userId = (int) $result['user']['id'];
+
+        $this->auth->recordAuthAttempt('login', $username, true);
+        $this->auth->revokeUserSessions($userId, $this->auth->sessionHash());
         $this->auth->establishUserSession($result['user'], $result['memberships']);
         return $this->json([
             'success' => true,

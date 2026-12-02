@@ -55,18 +55,18 @@ $isOwner = $roleKey === 'owner';
 
 <div id="pageMessage" class="alert d-none settings-message" role="alert"></div>
 
-<div class="settings-tabs" role="tablist">
-    <button type="button" class="btn btn-pill active" data-settings-tab="profile">Profile</button>
-    <button type="button" class="btn btn-pill" data-settings-tab="security">Security</button>
-    <button type="button" class="btn btn-pill" data-settings-tab="sessions">Sessions</button>
+<div class="settings-tabs" role="tablist" aria-label="Settings sections">
+    <button type="button" class="btn btn-pill active" id="tabBtn-profile" role="tab" aria-selected="true" aria-controls="tab-profile" data-settings-tab="profile">Profile</button>
+    <button type="button" class="btn btn-pill" id="tabBtn-security" role="tab" aria-selected="false" aria-controls="tab-security" tabindex="-1" data-settings-tab="security">Security</button>
+    <button type="button" class="btn btn-pill" id="tabBtn-sessions" role="tab" aria-selected="false" aria-controls="tab-sessions" tabindex="-1" data-settings-tab="sessions">Sessions</button>
     <?php if ($isOwner): ?>
-        <button type="button" class="btn btn-pill" data-settings-tab="team">Team</button>
+        <button type="button" class="btn btn-pill" id="tabBtn-team" role="tab" aria-selected="false" aria-controls="tab-team" tabindex="-1" data-settings-tab="team">Team</button>
     <?php endif; ?>
-    <button type="button" class="btn btn-pill" data-settings-tab="businesses">Businesses</button>
+    <button type="button" class="btn btn-pill" id="tabBtn-businesses" role="tab" aria-selected="false" aria-controls="tab-businesses" tabindex="-1" data-settings-tab="businesses">Businesses</button>
 </div>
 
 <!-- profile -->
-<section id="tab-profile" class="settings-panel active">
+<section id="tab-profile" class="settings-panel active" role="tabpanel" aria-labelledby="tabBtn-profile" tabindex="0">
     <div class="ui-card">
         <div class="ui-card-header">
             <h2 class="ui-card-title">Account details</h2>
@@ -88,12 +88,28 @@ $isOwner = $roleKey === 'owner';
                     <input type="text" id="profileBusinessInput" class="form-control ui-input" value="Loading..." readonly>
                 </div>
             </div>
+
+            <hr class="my-4">
+
+            <form id="emailForm" class="row g-3" novalidate>
+                <div class="col-md-8">
+                    <label class="field-label" for="profileEmail">Email address <span class="text-muted fw-normal">(optional)</span></label>
+                    <input type="email" id="profileEmail" class="form-control ui-input" maxlength="254" placeholder="you@example.com" autocomplete="email">
+                    <div class="form-text" style="font-size:0.76rem;">Used only to confirm password changes. Leave blank to remove it.</div>
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <button type="submit" class="btn-ui btn-ui-primary w-100" id="emailBtn">Save email</button>
+                </div>
+                <div class="col-12">
+                    <div id="emailMsg" class="alert d-none settings-message" role="alert"></div>
+                </div>
+            </form>
         </div>
     </div>
 </section>
 
 <!-- security -->
-<section id="tab-security" class="settings-panel">
+<section id="tab-security" class="settings-panel" role="tabpanel" aria-labelledby="tabBtn-security" tabindex="0">
     <div class="ui-card">
         <div class="ui-card-header">
             <h2 class="ui-card-title">Change password</h2>
@@ -107,6 +123,11 @@ $isOwner = $roleKey === 'owner';
                 <div class="col-12">
                     <label class="field-label" for="currentPassword">Current password</label>
                     <input type="password" id="currentPassword" class="form-control ui-input" autocomplete="current-password" required>
+                </div>
+                <div class="col-12 d-none" id="passwordEmailWrap">
+                    <label class="field-label" for="passwordEmail">Account email</label>
+                    <input type="email" id="passwordEmail" class="form-control ui-input" maxlength="254" placeholder="Re-enter the email on this account" autocomplete="email">
+                    <div class="form-text" style="font-size:0.76rem;">Required because this account has an email on file.</div>
                 </div>
                 <div class="col-md-6">
                     <label class="field-label" for="newPassword">New password</label>
@@ -125,7 +146,7 @@ $isOwner = $roleKey === 'owner';
 </section>
 
 <!-- sessions -->
-<section id="tab-sessions" class="settings-panel">
+<section id="tab-sessions" class="settings-panel" role="tabpanel" aria-labelledby="tabBtn-sessions" tabindex="0">
     <div class="ui-card">
         <div class="ui-card-header d-flex align-items-start justify-content-between flex-wrap gap-2">
             <div>
@@ -159,7 +180,7 @@ $isOwner = $roleKey === 'owner';
 
 <?php if ($isOwner): ?>
 <!-- team -->
-<section id="tab-team" class="settings-panel">
+<section id="tab-team" class="settings-panel" role="tabpanel" aria-labelledby="tabBtn-team" tabindex="0">
     <div class="ui-card">
         <div class="ui-card-header">
             <h2 class="ui-card-title">Add a team member</h2>
@@ -226,7 +247,7 @@ $isOwner = $roleKey === 'owner';
 <?php endif; ?>
 
 <!-- businesses -->
-<section id="tab-businesses" class="settings-panel">
+<section id="tab-businesses" class="settings-panel" role="tabpanel" aria-labelledby="tabBtn-businesses" tabindex="0">
     <div class="ui-card">
         <div class="ui-card-header">
             <h2 class="ui-card-title">Your businesses</h2>
@@ -313,6 +334,20 @@ $isOwner = $roleKey === 'owner';
     var teamLoaded = false;
     var businessesLoaded = false;
     var sessionsLoaded = false;
+    var accountEmail = '';
+
+    function applyAccountEmail() {
+        var profileEmail = document.getElementById('profileEmail');
+        var emailWrap = document.getElementById('passwordEmailWrap');
+        var passwordEmail = document.getElementById('passwordEmail');
+
+        if (profileEmail) profileEmail.value = accountEmail;
+        if (emailWrap) emailWrap.classList.toggle('d-none', accountEmail === '');
+        if (passwordEmail) {
+            passwordEmail.value = '';
+            passwordEmail.required = accountEmail !== '';
+        }
+    }
 
     function showAlert(id, type, text) {
         var box = document.getElementById(id);
@@ -344,6 +379,9 @@ $isOwner = $roleKey === 'owner';
         Api.get('auth.php').then(function (data) {
             if (!data.authenticated) return;
 
+            accountEmail = String((data.user && data.user.email) || '');
+            applyAccountEmail();
+
             var active = null;
             (data.businesses || []).forEach(function (business) {
                 if (Number(business.id) === Number(data.active_business_id)) active = business;
@@ -354,6 +392,11 @@ $isOwner = $roleKey === 'owner';
                 document.getElementById('profileBusinessInput').value = active.name;
                 document.getElementById('profileRoleLabel').textContent = roleLabels[active.role] || active.role;
                 document.getElementById('profileRole').value = roleLabels[active.role] || active.role;
+            } else {
+                document.getElementById('profileBusiness').textContent = 'No business yet';
+                document.getElementById('profileBusinessInput').value = 'No business yet';
+                document.getElementById('profileRoleLabel').textContent = 'No role yet';
+                document.getElementById('profileRole').value = 'No role yet';
             }
         }).catch(function (err) {
             showAlert('pageMessage', 'danger', err.message);
@@ -555,30 +598,69 @@ $isOwner = $roleKey === 'owner';
     }
 
     // tabs
+    function activateSettingsTab(button, updateHash) {
+        if (!button) return;
+        var target = button.dataset.settingsTab;
+
+        document.querySelectorAll('[data-settings-tab]').forEach(function (item) {
+            var selected = item === button;
+            item.classList.toggle('active', selected);
+            item.setAttribute('aria-selected', selected ? 'true' : 'false');
+            item.setAttribute('tabindex', selected ? '0' : '-1');
+        });
+        document.querySelectorAll('.settings-panel').forEach(function (panel) {
+            var selected = panel.id === 'tab-' + target;
+            panel.classList.toggle('active', selected);
+            panel.hidden = !selected;
+        });
+
+        if (target === 'team' && !teamLoaded) {
+            teamLoaded = true;
+            loadTeam();
+        }
+        if (target === 'sessions' && !sessionsLoaded) {
+            sessionsLoaded = true;
+            loadSessions();
+        }
+        if (target === 'businesses' && !businessesLoaded) {
+            businessesLoaded = true;
+            loadBusinesses();
+        }
+
+        if (updateHash) {
+            try {
+                history.replaceState(null, '', '#' + target);
+            } catch (e) {}
+        }
+    }
+
     document.querySelectorAll('[data-settings-tab]').forEach(function (button) {
         button.addEventListener('click', function () {
-            var target = button.dataset.settingsTab;
-            document.querySelectorAll('[data-settings-tab]').forEach(function (item) {
-                item.classList.toggle('active', item === button);
-            });
-            document.querySelectorAll('.settings-panel').forEach(function (panel) {
-                panel.classList.toggle('active', panel.id === 'tab-' + target);
-            });
-
-            if (target === 'team' && !teamLoaded) {
-                teamLoaded = true;
-                loadTeam();
-            }
-            if (target === 'sessions' && !sessionsLoaded) {
-                sessionsLoaded = true;
-                loadSessions();
-            }
-            if (target === 'businesses' && !businessesLoaded) {
-                businessesLoaded = true;
-                loadBusinesses();
-            }
+            activateSettingsTab(button, true);
         });
     });
+
+    var settingsTabList = document.querySelector('.settings-tabs');
+    if (settingsTabList) {
+        settingsTabList.addEventListener('keydown', function (event) {
+            var keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+            if (keys.indexOf(event.key) === -1) return;
+
+            var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-settings-tab]'));
+            var index = buttons.indexOf(document.activeElement);
+            if (index === -1) return;
+
+            event.preventDefault();
+            var nextIndex = index;
+            if (event.key === 'ArrowLeft') nextIndex = (index - 1 + buttons.length) % buttons.length;
+            if (event.key === 'ArrowRight') nextIndex = (index + 1) % buttons.length;
+            if (event.key === 'Home') nextIndex = 0;
+            if (event.key === 'End') nextIndex = buttons.length - 1;
+
+            buttons[nextIndex].focus();
+            buttons[nextIndex].click();
+        });
+    }
 
     // sign out other sessions
     var revokeAllSessionsBtn = document.getElementById('revokeAllSessionsBtn');
@@ -597,12 +679,46 @@ $isOwner = $roleKey === 'owner';
         });
     }
 
+    // email form
+    var emailForm = document.getElementById('emailForm');
+    if (emailForm) {
+        emailForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var input = document.getElementById('profileEmail');
+            var email = input.value.trim();
+            var button = document.getElementById('emailBtn');
+
+            hideAlert('emailMsg');
+            if (email !== '' && !input.checkValidity()) {
+                showAlert('emailMsg', 'danger', 'Enter a valid email address (for example, name@example.com).');
+                input.focus();
+                return;
+            }
+
+            button.disabled = true;
+            Api.post('users.php', {
+                action: 'update_email',
+                email: email
+            }).then(function (data) {
+                accountEmail = String(data.email || '');
+                applyAccountEmail();
+                showAlert('emailMsg', 'success', data.message);
+            }).catch(function (err) {
+                showAlert('emailMsg', 'danger', err.message);
+            }).then(function () {
+                button.disabled = false;
+            });
+        });
+    }
+
     // password form
     document.getElementById('passwordForm').addEventListener('submit', function (event) {
         event.preventDefault();
         var current = document.getElementById('currentPassword').value;
         var next = document.getElementById('newPassword').value;
         var confirm = document.getElementById('confirmNewPassword').value;
+        var emailInput = document.getElementById('passwordEmail');
+        var email = emailInput ? emailInput.value.trim() : '';
         var button = document.getElementById('passwordBtn');
 
         hideAlert('securityMsg');
@@ -614,9 +730,25 @@ $isOwner = $roleKey === 'owner';
             showAlert('securityMsg', 'danger', 'The new password must be at least 8 characters.');
             return;
         }
+        if (next === current) {
+            showAlert('securityMsg', 'danger', 'The new password must be different from your current password.');
+            return;
+        }
         if (next !== confirm) {
             showAlert('securityMsg', 'danger', 'The new passwords do not match.');
             return;
+        }
+        if (accountEmail !== '') {
+            if (email === '') {
+                showAlert('securityMsg', 'danger', 'Enter the email address on this account to confirm the change.');
+                emailInput.focus();
+                return;
+            }
+            if (emailInput && !emailInput.checkValidity()) {
+                showAlert('securityMsg', 'danger', 'Enter a valid email address.');
+                emailInput.focus();
+                return;
+            }
         }
 
         button.disabled = true;
@@ -624,9 +756,12 @@ $isOwner = $roleKey === 'owner';
             action: 'change_password',
             current_password: current,
             new_password: next,
-            confirm_password: confirm
+            confirm_password: confirm,
+            email: email
         }).then(function (data) {
             document.getElementById('passwordForm').reset();
+            if (emailInput) emailInput.value = '';
+            if (window.APP_USER) window.APP_USER.mustChangePassword = 0;
             showAlert('securityMsg', 'success', data.message);
         }).catch(function (err) {
             showAlert('securityMsg', 'danger', err.message);
@@ -735,6 +870,12 @@ $isOwner = $roleKey === 'owner';
             button.disabled = false;
         });
     });
+
+    var initialTab = (window.location.hash || '').replace(/^#/, '').replace(/[^a-z0-9_-]/gi, '');
+    if (initialTab) {
+        var initialTabButton = document.querySelector('[data-settings-tab="' + initialTab + '"]');
+        if (initialTabButton) activateSettingsTab(initialTabButton, false);
+    }
 
     loadProfile();
     if (window.APP_USER && Number(window.APP_USER.mustChangePassword) === 1) {

@@ -118,4 +118,74 @@ class SalesService
             'sales' => $insertedSales,
         ];
     }
+
+    /**
+     * Undo previously recorded sales instead of deleting them ad hoc.
+     * Reverses each sale row and restores product stock, in one transaction.
+     */
+    public function undoSales(int $businessId, array $saleIds): array
+    {
+        $ids = [];
+        foreach ($saleIds as $id) {
+            $id = (int) $id;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        $ids = array_values($ids);
+        if ($ids === []) {
+            throw new ApiException('No sales to undo.', 400);
+        }
+
+        $undone = [];
+        $this->db->transBegin();
+        try {
+            foreach ($ids as $saleId) {
+                $sale = $this->db->table('sales')
+                    ->where('id', $saleId)
+                    ->where('business_id', $businessId)
+                    ->get()
+                    ->getRowArray();
+                if (! $sale) {
+                    throw new ApiException("Sale {$saleId} not found", 404);
+                }
+
+                if ($sale['item_type'] === 'product') {
+                    $this->db->table('products')
+                        ->where('id', (int) $sale['item_id'])
+                        ->where('business_id', $businessId)
+                        ->set('stock_qty', 'stock_qty + ' . (int) $sale['quantity'], false)
+                        ->update();
+                }
+
+                $this->db->table('sales')
+                    ->where('id', $saleId)
+                    ->where('business_id', $businessId)
+                    ->delete();
+
+                $undone[] = [
+                    'sale_id' => $saleId,
+                    'item_type' => (string) $sale['item_type'],
+                    'item_id' => (int) $sale['item_id'],
+                    'quantity' => (int) $sale['quantity'],
+                    'total' => (float) $sale['total'],
+                ];
+            }
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Undo transaction failed.');
+            }
+            $this->db->transCommit();
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        return [
+            'success' => true,
+            'message' => count($undone) === 1 ? 'Sale undone.' : count($undone) . ' sales undone.',
+            'undone_count' => count($undone),
+            'undone' => $undone,
+        ];
+    }
 }

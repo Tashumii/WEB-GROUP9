@@ -25,7 +25,7 @@ class Users extends ApiController
 
         return $this->dispatch(function (array $body, ?int $userId) use ($method) {
             $userId = (int) $userId;
-            $selfServiceAction = $method === 'POST' && in_array((string) ($body['action'] ?? ''), ['change_password', 'update_email', 'two_factor_setup', 'two_factor_enable', 'two_factor_disable', 'two_factor_regenerate_recovery', 'two_factor_status'], true);
+            $selfServiceAction = $method === 'POST' && in_array((string) ($body['action'] ?? ''), ['change_password', 'update_email', 'two_factor_setup', 'two_factor_enable', 'two_factor_disable', 'two_factor_regenerate_recovery', 'two_factor_status', 'delete_account'], true);
             if ((int) (service('session')->get('must_change_password') ?? 0) === 1 && ! $selfServiceAction) {
                 throw new ApiException('You must change your password before continuing.', 403);
             }
@@ -57,6 +57,9 @@ class Users extends ApiController
             }
             if (str_starts_with($action, 'two_factor_')) {
                 return $this->handleTwoFactor($action, $body, $userId);
+            }
+            if ($action === 'delete_account') {
+                return $this->deleteAccount($body, $userId);
             }
             if ((int) (service('session')->get('must_change_password') ?? 0) === 1) {
                 throw new ApiException('You must change your password before continuing.', 403);
@@ -281,6 +284,133 @@ class Users extends ApiController
             'success' => true,
             'message' => $storedEmail === null ? 'Email removed.' : 'Email updated.',
             'email' => (string) ($storedEmail ?? ''),
+        ]);
+    }
+
+    /**
+     * Permanently delete the caller's own account. Requires current password
+     * and, when 2FA is enabled, a valid TOTP or recovery code (rate-limited).
+     */
+    private function deleteAccount(array $body, int $userId)
+    {
+        $currentPassword = (string) ($body['current_password'] ?? '');
+        $twoFactorCode = (string) ($body['two_factor_code'] ?? '');
+        $recoveryCode = (string) ($body['recovery_code'] ?? '');
+
+        if ($currentPassword === '') {
+            throw new ApiException('Current password is required.', 400);
+        }
+
+        $userModel = new UserModel();
+        $row = $userModel->select('id, username, password_hash, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, two_factor_last_used')
+            ->where('id', $userId)->first();
+        if (! $row || ! password_verify($currentPassword, (string) $row['password_hash'])) {
+            throw new ApiException('Current password is incorrect.', 400);
+        }
+
+        // Two-factor check (if enabled), same guarantees as other sensitive actions.
+        if ((int) ($row['two_factor_enabled'] ?? 0) === 1) {
+            if ($this->auth->isTwoFactorActionRateLimited($userId)) {
+                throw new ApiException('Too many two-factor attempts. Please try again in 15 minutes.', 429);
+            }
+            $valid2fa = false;
+            $codeInput = $recoveryCode !== '' ? $recoveryCode : $twoFactorCode;
+            if ($recoveryCode !== '' || ($twoFactorCode !== '' && ! preg_match('/^\d{6}$/', $twoFactorCode))) {
+                $hashes = json_decode((string) ($row['two_factor_recovery_codes'] ?? '[]'), true);
+                if (! is_array($hashes)) {
+                    $hashes = [];
+                }
+                if ($this->twoFactor->verifyRecoveryCode($codeInput, $hashes) >= 0) {
+                    $valid2fa = true;
+                }
+            }
+            if (! $valid2fa) {
+                try {
+                    $secret = $this->twoFactor->decryptSecret((string) $row['two_factor_secret']);
+                } catch (\Throwable $e) {
+                    throw new ApiException('Two-factor configuration error. Contact an administrator.', 500);
+                }
+                $lastUsed = $row['two_factor_last_used'] !== null ? (int) $row['two_factor_last_used'] : null;
+                if ($this->twoFactor->verifyCode($secret, $twoFactorCode, $lastUsed) !== false) {
+                    $valid2fa = true;
+                }
+            }
+            if (! $valid2fa) {
+                $this->auth->recordTwoFactorActionFailure($userId);
+                throw new ApiException('Invalid two-factor authentication code.', 400);
+            }
+        }
+
+        // ---- Business ownership / membership safety ----
+        $memberships = $this->db->table('memberships')
+            ->where('user_id', $userId)
+            ->where('is_active', 1)
+            ->get()->getResultArray();
+
+        $deleteBusinessIds = [];
+        foreach ($memberships as $membership) {
+            if (($membership['role'] ?? '') !== 'owner') {
+                continue;
+            }
+            $businessId = (int) $membership['business_id'];
+
+            $otherMembers = $this->db->table('memberships')
+                ->where('business_id', $businessId)
+                ->where('user_id !=', $userId)
+                ->where('is_active', 1)
+                ->countAllResults();
+
+            if ($otherMembers === 0) {
+                // Sole member owner -> delete this personal business (cascades its data).
+                $deleteBusinessIds[] = $businessId;
+                continue;
+            }
+
+            $otherOwners = $this->db->table('memberships')
+                ->where('business_id', $businessId)
+                ->where('user_id !=', $userId)
+                ->where('role', 'owner')
+                ->where('is_active', 1)
+                ->countAllResults();
+
+            if ($otherOwners === 0) {
+                throw new ApiException('You are the only owner of a business that has other members. Transfer ownership or remove the other members before deleting your account.', 403);
+            }
+        }
+
+        $this->db->transBegin();
+        try {
+            foreach ($deleteBusinessIds as $businessId) {
+                $this->db->table('businesses')->where('id', $businessId)->delete(); // ON DELETE CASCADE removes its sales/products/services/memberships
+            }
+
+            // Remove this user's memberships and null-out references (FKs would too, but be explicit).
+            $this->db->table('memberships')->where('user_id', $userId)->delete();
+            $this->db->table('memberships')->where('created_by', $userId)->update(['created_by' => null]);
+            $this->db->table('sales')->where('recorded_by', $userId)->update(['recorded_by' => null]);
+
+            // Sessions, persistent session rows, and per-user rate-limit keys.
+            $this->db->table('user_sessions')->where('user_id', $userId)->delete();
+            $this->db->table('rate_limits')->where('limit_key', '2fa:user:' . $userId)->delete();
+            $this->db->table('rate_limits')->where('limit_key', '2fa:login:' . $userId)->delete();
+
+            // The account itself.
+            $this->db->table('users')->where('id', $userId)->delete();
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Account deletion transaction failed.');
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        $this->auth->destroySession();
+
+        return $this->json([
+            'success' => true,
+            'message' => 'Your account has been permanently deleted.',
         ]);
     }
 

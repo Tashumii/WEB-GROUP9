@@ -60,6 +60,7 @@ $navigation = array_values(array_filter($navigation, static function (array $ite
     </script>
     <script src="<?= base_url('js/api.js') ?>?v=<?= (int) @filemtime(FCPATH . 'js/api.js') ?>"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="<?= base_url('js/confirm.js') ?>?v=<?= (int) @filemtime(FCPATH . 'js/confirm.js') ?>"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body class="dashboard-layout">
@@ -210,7 +211,6 @@ $navigation = array_values(array_filter($navigation, static function (array $ite
                     .then(function () { window.location.reload(); })
                     .catch(function (error) {
                         if (typeof showToast === 'function') showToast(error.message, true);
-                        else window.alert(error.message);
                         select.value = String(activeId);
                     });
             });

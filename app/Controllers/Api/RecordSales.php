@@ -34,7 +34,12 @@ class RecordSales extends ApiController
             return $this->jsonError('Method not allowed.', 405);
         }
         return $this->dispatch(function (array $body, ?int $userId, ?int $businessId) {
-            return $this->json((new SalesService($this->db))->record((int) $businessId, $userId, $body), 201);
+            $salesService = new SalesService($this->db);
+            if (($body['action'] ?? '') === 'undo') {
+                $saleIds = isset($body['sale_ids']) && is_array($body['sale_ids']) ? $body['sale_ids'] : [];
+                return $this->json($salesService->undoSales((int) $businessId, $saleIds));
+            }
+            return $this->json($salesService->record((int) $businessId, $userId, $body), 201);
         });
     }
 }

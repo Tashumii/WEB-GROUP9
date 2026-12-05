@@ -83,6 +83,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
                 <div class="mt-3 d-grid gap-2">
                     <button type="button" class="btn btn-pill active" id="saveSaleBtn" disabled>Save sale</button>
                     <button type="button" class="btn btn-pill" id="clearCartBtn">Clear</button>
+                    <button type="button" class="btn btn-pill d-none" id="undoSaleBtn" title="Undo the last recorded sale">Undo last sale</button>
                 </div>
 
                 <div id="savedMsg" class="text-center mt-2 d-none" style="font-size:.8rem;"></div>
@@ -173,9 +174,12 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
         grandTotal: document.getElementById('grandTotal'),
         saveBtn: document.getElementById('saveSaleBtn'),
         clearBtn: document.getElementById('clearCartBtn'),
+        undoBtn: document.getElementById('undoSaleBtn'),
         msg: document.getElementById('savedMsg'),
         typeTabs: document.getElementById('typeTabs')
     };
+
+    var lastSaleIds = [];
 
     function showMessage(text, isError) {
         els.msg.textContent = text;
@@ -379,6 +383,11 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
             renderCart();
             showMessage('Sale saved! Total: ' + peso(data.total_amount));
             loadCatalog();
+            lastSaleIds = (data.sales || []).map(function (s) { return s.sale_id; }).filter(function (id) { return id > 0; });
+            if (els.undoBtn) {
+                if (lastSaleIds.length) { els.undoBtn.classList.remove('d-none'); } else { els.undoBtn.classList.add('d-none'); }
+                els.undoBtn.disabled = false;
+            }
         }).catch(function (err) {
             showMessage(err.message, true);
             renderCart();
@@ -389,6 +398,23 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
         cart = {};
         renderCart();
     });
+
+    if (els.undoBtn) {
+        els.undoBtn.addEventListener('click', function () {
+            if (!lastSaleIds.length) return;
+            els.undoBtn.disabled = true;
+            Api.post('record-sales', { action: 'undo', sale_ids: lastSaleIds }).then(function (data) {
+                lastSaleIds = [];
+                els.undoBtn.classList.add('d-none');
+                els.undoBtn.disabled = false;
+                showMessage(data.message || 'Sale undone.');
+                loadCatalog();
+            }).catch(function (err) {
+                els.undoBtn.disabled = false;
+                showMessage(err.message, true);
+            });
+        });
+    }
 
     els.typeTabs.addEventListener('click', function (event) {
         var tab = event.target.closest('.btn-pill');

@@ -446,14 +446,20 @@ include APPPATH . 'Views/includes/header.php';
 
     els.remove.addEventListener('click', function () {
         if (!isAdmin || !activeId) return;
-        if (!window.confirm('Delete this product? This cannot be undone.')) return;
-
-        Api.post('products', { action: 'delete', id: activeId }).then(function () {
-            showMessage('Product deleted.');
-            resetForm();
-            loadProducts();
-        }).catch(function (err) {
-            showMessage(err.message, true);
+        window.appConfirm('Delete this product? This cannot be undone.', {
+            title: 'Delete product',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            danger: true
+        }).then(function (ok) {
+            if (!ok) return;
+            Api.post('products', { action: 'delete', id: activeId }).then(function () {
+                showMessage('Product deleted.');
+                resetForm();
+                loadProducts();
+            }).catch(function (err) {
+                showMessage(err.message, true);
+            });
         });
     });
 

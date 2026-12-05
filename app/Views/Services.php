@@ -409,14 +409,20 @@ include APPPATH . 'Views/includes/header.php';
 
     els.remove.addEventListener('click', function () {
         if (!isAdmin || !activeId) return;
-        if (!window.confirm('Delete this service? This cannot be undone.')) return;
-
-        Api.post('services', { action: 'delete', id: activeId }).then(function () {
-            showMessage('Service deleted.');
-            resetForm();
-            loadServices();
-        }).catch(function (err) {
-            showMessage(err.message, true);
+        window.appConfirm('Delete this service? This cannot be undone.', {
+            title: 'Delete service',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            danger: true
+        }).then(function (ok) {
+            if (!ok) return;
+            Api.post('services', { action: 'delete', id: activeId }).then(function () {
+                showMessage('Service deleted.');
+                resetForm();
+                loadServices();
+            }).catch(function (err) {
+                showMessage(err.message, true);
+            });
         });
     });
 

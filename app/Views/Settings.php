@@ -207,6 +207,29 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
                     </div>
                 </div>
             </div>
+
+            <hr class="my-4">
+
+            <h2 class="ui-card-title">Delete account</h2>
+            <p class="ui-card-subtitle">Permanently delete your account. This cannot be undone. Your memberships are removed; businesses you solely own are deleted. You must confirm your current password <span class="text-muted fw-normal">(and 2FA if enabled)</span>.</p>
+            <div id="deleteAccountMsg" class="alert d-none settings-message" role="alert"></div>
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label class="field-label" for="deleteAccountPassword">Current password</label>
+                    <input type="password" id="deleteAccountPassword" class="form-control ui-input" autocomplete="current-password">
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="field-label" for="deleteAccountTwoFactorCode">Authenticator code <span class="text-muted fw-normal">(if 2FA enabled)</span></label>
+                    <input type="text" id="deleteAccountTwoFactorCode" class="form-control ui-input" inputmode="numeric" maxlength="6" placeholder="123456">
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="field-label" for="deleteAccountRecoveryCode">Recovery code <span class="text-muted fw-normal">(optional)</span></label>
+                    <input type="text" id="deleteAccountRecoveryCode" class="form-control ui-input" maxlength="32" placeholder="XXXXX-XXXXX">
+                </div>
+                <div class="col-12">
+                    <button type="button" class="btn-ui btn-ui-danger" id="deleteAccountBtn">Delete my account</button>
+                </div>
+            </div>
         </div>
     </div>
 </section>
@@ -677,18 +700,25 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
 
             body.querySelectorAll('.remove-member-btn').forEach(function (button) {
                 button.addEventListener('click', function () {
-                    if (!window.confirm('Remove ' + button.dataset.username + ' from this business?')) return;
-                    hideAlert('teamMsg');
-                    button.disabled = true;
-                    Api.post('users', {
-                        action: 'remove',
-                        user_id: Number(button.dataset.userId)
-                    }).then(function (data) {
-                        showAlert('teamMsg', 'success', data.message);
-                        loadTeam();
-                    }).catch(function (err) {
-                        showAlert('teamMsg', 'danger', err.message);
-                        button.disabled = false;
+                    window.appConfirm('Remove ' + button.dataset.username + ' from this business?', {
+                        title: 'Remove member',
+                        confirmText: 'Remove',
+                        cancelText: 'Cancel',
+                        danger: true
+                    }).then(function (ok) {
+                        if (!ok) return;
+                        hideAlert('teamMsg');
+                        button.disabled = true;
+                        Api.post('users', {
+                            action: 'remove',
+                            user_id: Number(button.dataset.userId)
+                        }).then(function (data) {
+                            showAlert('teamMsg', 'success', data.message);
+                            loadTeam();
+                        }).catch(function (err) {
+                            showAlert('teamMsg', 'danger', err.message);
+                            button.disabled = false;
+                        });
                     });
                 });
             });
@@ -1004,6 +1034,37 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
                 showTwoFactorMessage('danger', err.message);
             }).then(function () {
                 disableTwoFactorBtn.disabled = false;
+            });
+        });
+    }
+
+    var deleteAccountBtn = document.getElementById('deleteAccountBtn');
+    if (deleteAccountBtn) {
+        deleteAccountBtn.addEventListener('click', function () {
+            hideAlert('deleteAccountMsg');
+            var password = document.getElementById('deleteAccountPassword').value;
+            var twoFactorCode = document.getElementById('deleteAccountTwoFactorCode').value.trim();
+            var recoveryCode = document.getElementById('deleteAccountRecoveryCode').value.trim();
+            if (!password) {
+                showAlert('deleteAccountMsg', 'danger', 'Enter your current password to confirm.');
+                return;
+            }
+            window.appConfirm('Permanently delete your account? This cannot be undone.', {
+                title: 'Delete account',
+                confirmText: 'Delete my account',
+                cancelText: 'Cancel',
+                danger: true
+            }).then(function (ok) {
+                if (!ok) return;
+                deleteAccountBtn.disabled = true;
+                Api.post('users', { action: 'delete_account', current_password: password, two_factor_code: twoFactorCode, recovery_code: recoveryCode }).then(function (data) {
+                    showAlert('deleteAccountMsg', 'success', data.message || 'Your account has been deleted.');
+                    var loginMeta = document.querySelector('meta[name="login-url"]');
+                    window.location.assign(loginMeta ? loginMeta.content : '/login');
+                }).catch(function (err) {
+                    showAlert('deleteAccountMsg', 'danger', err.message);
+                    deleteAccountBtn.disabled = false;
+                });
             });
         });
     }

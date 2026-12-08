@@ -165,9 +165,11 @@ class AI extends ApiController
             $usedModel = $model !== '' ? $model : 'default';
 
             try {
+                // OpenCode v2 prompt API expects a top-level "text" field
+                // (the v1 "parts" shape is rejected with Missing key at ["text"]).
                 $msgBody = [
                     'tools' => ['*' => false],
-                    'parts' => [['type' => 'text', 'text' => $prompt]],
+                    'text' => $prompt,
                 ];
                 if ($model !== '' && str_contains($model, '/')) {
                     [$providerId, $modelId] = explode('/', $model, 2);

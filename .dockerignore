@@ -1,0 +1,31 @@
+# Secrets / sensitive data
+.env
+SalesDB.sql
+*.sql
+*.sql.gz
+*.bak
+
+# VCS
+.git
+.gitignore
+.github
+
+# PHP deps are installed inside the image
+vendor
+node_modules
+
+# Runtime-writable dirs must start empty in the image (Dockerfile creates them)
+writable/cache/*
+writable/logs/*
+writable/session/*
+writable/uploads/*
+writable/debugbar/*
+writable/.gitkeep
+
+# Dev artifacts
+.dockerignore
+.docker
+.dockerignore
+fly.toml
+fly.mysql.toml
+README.md

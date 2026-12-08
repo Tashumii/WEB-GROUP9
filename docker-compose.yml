@@ -1,0 +1,67 @@
+# Sales Tracker on a Hostinger VPS: web app + MySQL + a one-off migration, behind nginx on the host.
+# Secrets come from the .env file next to this one (created by deploy/hostinger/make-env.sh).
+# Needs the Dockerfile and deploy/fly/docker-entrypoint.sh from the Fly pack (they work unchanged here).
+
+x-app: &app
+  image: sales-tracker:local
+  environment:
+    CI_ENVIRONMENT: production
+    APP_BASE_URL: ${APP_BASE_URL:?Run deploy/hostinger/make-env.sh first}
+    DB_HOST: db
+    DB_PORT: "3306"
+    DB_NAME: SalesDB
+    DB_USER: salestracker
+    DB_PASS: ${DB_PASS:?DB_PASS is missing from .env}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is missing from .env}
+
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: SalesDB
+      MYSQL_USER: salestracker
+      MYSQL_PASSWORD: ${DB_PASS:?DB_PASS is missing from .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is missing from .env}
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_general_ci
+      --innodb-buffer-pool-size=256M
+      --max-connections=60
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    # No "ports" on purpose: MySQL is reachable only from the other containers.
+
+  # Runs once on every `docker compose up`: creates or updates the tables, then exits.
+  migrate:
+    <<: *app
+    build: .
+    restart: "no"
+    command: ["php", "spark", "migrate", "--all"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    ports:
+      # Loopback only: Docker-published ports bypass UFW, so never publish this one to the internet.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./deploy/hostinger/apache-vhost.conf:/etc/apache2/sites-available/000-default.conf:ro
+      # Keeps sessions and logs across rebuilds, so people stay signed in after an update.
+      - app_writable:/var/www/html/writable
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db_data:
+  app_writable:

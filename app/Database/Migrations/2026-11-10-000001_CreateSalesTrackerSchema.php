@@ -139,8 +139,7 @@ class CreateSalesTrackerSchema extends Migration
 
     public function down()
     {
-        foreach (['rate_limits', 'user_sessions', 'auth_attempts', 'sales', 'services', 'products', 'memberships', 'users', 'businesses'] as $table) {
-            $this->forge->dropTable($table, true);
-        }
+        // This migration is also used to bring an existing SalesDB into CI4.
+        // Keep user data and imported tables intact during rollback.
     }
 }

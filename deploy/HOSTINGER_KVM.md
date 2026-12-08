@@ -130,8 +130,9 @@ Once your SSH key works, set `PasswordAuthentication no` in `/etc/ssh/sshd_confi
 - Before sharing the site publicly, fix the two bugs from the security review: 2FA is not checked at
   login, and `Users::createMember` lets any business owner guess other users' passwords without a lockout.
 - AI pricing advice needs an OpenCode server, which is not part of this stack. Leave `OPENCODE_URL`
-  unset and the AI button reports an error; everything else works. To run it later, see
-  `deploy/opencode.json` (all tools denied) and `deploy/opencode.service`.
+  unset; the AI button reports an error, and everything else works. No OpenCode helper files are
+  included. If you enable AI later, run a separately secured OpenCode server with all tools denied
+  and explicitly wire its URL, password, and model into the app.
 - Useful commands: `docker compose logs -f app`, `docker compose restart app`, `docker compose down`
   (keeps your data), and never `docker compose down -v` (that deletes the database).
 - Nothing here has been run: it was written without access to a VPS or a Docker build, so the first

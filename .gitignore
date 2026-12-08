@@ -46,6 +46,11 @@ $RECYCLE.BIN/
 Vagrantfile
 
 #-------------------------
+# Database Dumps
+#-------------------------
+SalesDB.sql
+
+#-------------------------
 # Temporary Files
 #-------------------------
 /writable/cache/*

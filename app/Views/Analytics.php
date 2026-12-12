@@ -14,19 +14,15 @@ include APPPATH . 'Views/includes/header.php';
             <button type="button" class="btn btn-pill" data-range="today">Today</button>
             <button type="button" class="btn btn-pill" data-range="week">This week</button>
             <button type="button" class="btn btn-pill active" data-range="month">This month</button>
-            <button type="button" class="btn btn-pill" data-range="custom">Custom range</button>
         </div>
         <div class="row g-3">
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-6">
                 <label for="dateFrom" class="field-label">From</label>
                 <input type="date" id="dateFrom" class="form-control ui-input" value="<?= date('Y-m-01') ?>">
             </div>
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-6">
                 <label for="dateTo" class="field-label">To</label>
                 <input type="date" id="dateTo" class="form-control ui-input" value="<?= date('Y-m-d') ?>">
-            </div>
-            <div class="col-12 col-md-4 d-flex align-items-end">
-                <button type="button" class="btn btn-pill active w-100" id="applyAnalyticsBtn">Apply</button>
             </div>
         </div>
         <div id="analyticsMsg" class="text-danger mt-2 d-none" style="font-size:.8rem;"></div>
@@ -111,6 +107,18 @@ include APPPATH . 'Views/includes/header.php';
     </div>
 </div>
 
+<!-- recommendations -->
+<div class="row g-3 mt-0">
+    <div class="col-12">
+        <section class="ui-card">
+            <div class="ui-card-body">
+                <strong class="d-block mb-3">Insights &amp; recommendations</strong>
+                <div id="recommendations" style="font-size:.85rem;"></div>
+            </div>
+        </section>
+    </div>
+</div>
+
 <div class="row g-3 mt-0 d-none" id="comparisonSection">
     <div class="col-12">
         <section class="ui-card">
@@ -141,7 +149,6 @@ include APPPATH . 'Views/includes/header.php';
     var els = {
         from: document.getElementById('dateFrom'),
         to: document.getElementById('dateTo'),
-        apply: document.getElementById('applyAnalyticsBtn'),
         message: document.getElementById('analyticsMsg'),
         pills: document.getElementById('rangePills'),
         topBody: document.getElementById('topItemsBody'),
@@ -271,6 +278,30 @@ include APPPATH . 'Views/includes/header.php';
             });
         }
 
+        var rec = document.getElementById('recommendations');
+        if (rec) {
+            var tips = [];
+            if (kpi.total_revenue > 0) {
+                tips.push('Total revenue in range: ' + peso(kpi.total_revenue) + ' across ' + (kpi.total_transactions || 0) + ' transactions.');
+            } else {
+                tips.push('No revenue in this range. Consider promotions or recording more sales.');
+            }
+            if (kpi.best_product) {
+                tips.push('Best product: ' + kpi.best_product.name + ' (' + peso(kpi.best_product.revenue) + '). Consider restocking and promoting it.');
+            }
+            if (kpi.best_service) {
+                tips.push('Best service: ' + kpi.best_service.name + ' (' + peso(kpi.best_service.revenue) + ').');
+            }
+            if (productPct > 70) {
+                tips.push('Products dominate revenue (' + productPct + '%). Services may need promotion.');
+            } else if (servicePct > 70) {
+                tips.push('Services dominate revenue (' + servicePct + '%). Product sales may need a boost.');
+            }
+            if (!topItems.length) {
+                tips.push('No top items yet. Record sales to generate insights.');
+            }
+            rec.innerHTML = '<ul class="mb-0 ps-3">' + tips.map(function (t) { return '<li>' + escapeHtml(t) + '</li>'; }).join('') + '</ul>';
+        }
         var comparison = data.comparison || [];
         els.comparisonBody.innerHTML = '';
         if (!comparison.length) {
@@ -298,14 +329,11 @@ include APPPATH . 'Views/includes/header.php';
         params.compare = 'true';
 
         els.message.classList.add('d-none');
-        els.apply.disabled = true;
         Api.get('analytics', params).then(function (data) {
             render(data);
         }).catch(function (err) {
             els.message.textContent = err.message;
             els.message.classList.remove('d-none');
-        }).then(function () {
-            els.apply.disabled = false;
         });
     }
 
@@ -325,9 +353,6 @@ include APPPATH . 'Views/includes/header.php';
             monthStart.setDate(1);
             els.from.value = localDateString(monthStart);
             els.to.value = today;
-        } else if (range === 'custom') {
-            els.from.focus();
-            return;
         }
 
         loadAnalytics();
@@ -340,17 +365,8 @@ include APPPATH . 'Views/includes/header.php';
         applyRange(pill.dataset.range);
     });
 
-    els.from.addEventListener('change', function () { setActivePill('custom'); });
-    els.to.addEventListener('change', function () { setActivePill('custom'); });
-
-    els.apply.addEventListener('click', function () {
-        loadAnalytics();
-        var original = 'Apply';
-        els.apply.textContent = 'Applied!';
-        setTimeout(function () {
-            if (els.apply.textContent === 'Applied!') els.apply.textContent = original;
-        }, 1500);
-    });
+    els.from.addEventListener('change', function () { setActivePill(''); loadAnalytics(); });
+    els.to.addEventListener('change', function () { setActivePill(''); loadAnalytics(); });
 
     loadAnalytics();
 })();

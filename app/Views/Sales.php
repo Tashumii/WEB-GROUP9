@@ -16,7 +16,6 @@ include APPPATH . 'Views/includes/header.php';
             <button type="button" class="btn btn-pill" data-range="today">Today</button>
             <button type="button" class="btn btn-pill active" data-range="week">This week</button>
             <button type="button" class="btn btn-pill" data-range="month">This month</button>
-            <button type="button" class="btn btn-pill" data-range="custom">Custom range</button>
         </div>
 
         <div class="row g-3 mb-3">
@@ -191,9 +190,6 @@ include APPPATH . 'Views/includes/header.php';
             monthStart.setDate(1);
             els.dateFrom.value = localDateString(monthStart);
             els.dateTo.value = today;
-        } else if (range === 'custom') {
-            els.dateFrom.focus();
-            return;
         }
 
         loadSales();
@@ -207,11 +203,11 @@ include APPPATH . 'Views/includes/header.php';
     });
 
     els.dateFrom.addEventListener('change', function () {
-        setActivePill('custom');
+        setActivePill('');
         loadSales();
     });
     els.dateTo.addEventListener('change', function () {
-        setActivePill('custom');
+        setActivePill('');
         loadSales();
     });
     els.type.addEventListener('change', loadSales);

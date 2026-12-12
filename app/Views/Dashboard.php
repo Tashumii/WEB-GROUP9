@@ -61,31 +61,17 @@ include APPPATH . 'Views/includes/header.php';
         </section>
     </div>
 
-    <!-- quick actions -->
+    <!-- stock alerts -->
     <div class="col-xl-4">
         <section class="ui-card h-100">
             <div class="ui-card-body">
-                <strong class="d-block mb-3">Quick actions</strong>
-                <div class="d-grid gap-2">
-                    <a href="<?= site_url('record-sale') ?>" class="btn btn-pill active">
-                        <i class="fa-solid fa-circle-plus me-1"></i> Record a sale
-                    </a>
-                    <a href="<?= site_url('products') ?>" class="btn btn-pill">
-                        <i class="fa-solid fa-box me-1"></i> Manage products
-                    </a>
-                    <a href="<?= site_url('services') ?>" class="btn btn-pill">
-                        <i class="fa-solid fa-print me-1"></i> Manage services
-                    </a>
-                    <a href="<?= site_url('analytics') ?>" class="btn btn-pill">
-                        <i class="fa-solid fa-arrow-trend-up me-1"></i> View analytics
-                    </a>
-                </div>
-
-                <hr class="my-3">
-
-                <!-- stock alerts -->
                 <strong class="d-block mb-2">Stock alerts</strong>
                 <div id="stockAlerts"></div>
+                <hr class="my-3">
+
+                <!-- insights -->
+                <strong class="d-block mb-2">Insights &amp; recommendations</strong>
+                <div id="insights" style="font-size:.82rem;"></div>
               </div>
         </section>
     </div>
@@ -147,6 +133,31 @@ include APPPATH . 'Views/includes/header.php';
                     '<span class="status-badge status-low">' + Number(product.stock) + ' left</span>';
                 alerts.appendChild(row);
             });
+        }
+
+        var insights = document.getElementById('insights');
+        if (insights) {
+            var tips = [];
+            if (lowStock.length) {
+                tips.push('Restock ' + lowStock.length + ' low-stock item(s) to avoid missed sales.');
+            }
+            if ((todayStats.kpi.total_revenue || 0) === 0) {
+                tips.push('No sales recorded today yet — consider promoting top items.');
+            }
+            if ((monthStats.kpi.total_revenue || 0) > 0) {
+                tips.push('Month revenue: ' + peso(monthStats.kpi.total_revenue) + '. Keep an eye on best sellers.');
+            }
+            if (monthStats.kpi.best_product) {
+                tips.push('Best product this month: ' + monthStats.kpi.best_product.name + ' (' + peso(monthStats.kpi.best_product.revenue) + ').');
+            }
+            if (monthStats.kpi.best_service) {
+                tips.push('Best service this month: ' + monthStats.kpi.best_service.name + ' (' + peso(monthStats.kpi.best_service.revenue) + ').');
+            }
+            if (productsData.top_product) {
+                tips.push('All-time top product: ' + productsData.top_product.name + ' (' + peso(productsData.top_product.revenue) + ').');
+            }
+            if (!tips.length) tips.push('All good — no urgent actions.');
+            insights.innerHTML = '<ul class="mb-0 ps-3">' + tips.map(function (t) { return '<li>' + escapeHtml(t) + '</li>'; }).join('') + '</ul>';
         }
 
         var recentBody = document.getElementById('recentSalesBody');

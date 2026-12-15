@@ -25,7 +25,7 @@ include APPPATH . 'Views/includes/header.php';
                 <input type="date" id="dateTo" class="form-control ui-input" value="<?= date('Y-m-d') ?>">
             </div>
         </div>
-        <div id="analyticsMsg" class="text-danger mt-2 d-none" style="font-size:.8rem;"></div>
+        <div id="analyticsMsg" class="text-danger mt-2 d-none" role="status" aria-live="polite" style="font-size:.8rem;"></div>
     </div>
 </section>
 
@@ -34,8 +34,8 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label" id="totalRevenueLabel">Total revenue</div>
-            <div class="stat-value" id="totalRevenueValue">₱0</div>
-            <div class="stat-note" id="totalRevenueNote">0 transactions</div>
+            <div class="stat-value" id="totalRevenueValue">…</div>
+            <div class="stat-note" id="totalRevenueNote">Loading…</div>
         </div>
     </div>
     <div class="col-6 col-md-4">
@@ -60,8 +60,8 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-xl-8">
         <section class="ui-card h-100">
             <div class="ui-card-body">
-                <strong class="d-block mb-3" id="trendTitle">Daily revenue</strong>
-                <canvas id="revenueChart" height="130"></canvas>
+                <h2 class="d-block mb-3 h6" id="trendTitle">Daily revenue</h2>
+                <canvas id="revenueChart" height="130" role="img" aria-label="Daily revenue line chart"></canvas>
             </div>
         </section>
     </div>
@@ -70,8 +70,8 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-xl-4">
         <section class="ui-card h-100">
             <div class="ui-card-body d-flex flex-column align-items-center">
-                <strong class="d-block mb-3 align-self-start">Products vs Services</strong>
-                <canvas id="splitChart" style="max-width:220px;max-height:220px;"></canvas>
+                <h2 class="d-block mb-3 align-self-start h6">Products vs Services</h2>
+                <canvas id="splitChart" style="max-width:220px;max-height:220px;" role="img" aria-label="Products versus services chart"></canvas>
                 <div class="d-flex gap-3 mt-3" style="font-size:.78rem;">
                     <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#111;margin-right:4px;"></span>Products <span id="splitProductsLabel">0%</span></span>
                     <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#c9c9c9;margin-right:4px;"></span>Services <span id="splitServicesLabel">0%</span></span>
@@ -87,16 +87,16 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12">
         <section class="ui-card">
             <div class="ui-card-body">
-                <strong class="d-block mb-3" id="topItemsTitle">Top items</strong>
+                <h2 class="d-block mb-3 h6" id="topItemsTitle">Top items</h2>
                 <div class="table-responsive">
                     <table class="table sales-table align-middle mb-0">
                         <thead>
                             <tr>
-                                <th>#</th>
-                                <th>Item</th>
-                                <th>Type</th>
-                                <th class="text-end">Units sold</th>
-                                <th class="text-end">Revenue</th>
+                                <th scope="col">#</th>
+                                <th scope="col">Item</th>
+                                <th scope="col">Type</th>
+                                <th scope="col" class="text-end">Units sold</th>
+                                <th scope="col" class="text-end">Revenue</th>
                             </tr>
                         </thead>
                         <tbody id="topItemsBody"></tbody>
@@ -112,7 +112,7 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12">
         <section class="ui-card">
             <div class="ui-card-body">
-                <strong class="d-block mb-3">Insights &amp; recommendations</strong>
+                <h2 class="d-block mb-3 h6">Insights &amp; recommendations</h2>
                 <div id="recommendations" style="font-size:.85rem;"></div>
             </div>
         </section>
@@ -123,16 +123,16 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12">
         <section class="ui-card">
             <div class="ui-card-body">
-                <strong class="d-block mb-3">Business comparison</strong>
+                <h2 class="d-block mb-3 h6">Business comparison</h2>
                 <div class="table-responsive">
                     <table class="table sales-table align-middle mb-0">
                         <thead>
                             <tr>
-                                <th>Business</th>
-                                <th class="text-end">Sales</th>
-                                <th class="text-end">Revenue</th>
-                                <th class="text-end">Products</th>
-                                <th class="text-end">Services</th>
+                                <th scope="col">Business</th>
+                                <th scope="col" class="text-end">Sales</th>
+                                <th scope="col" class="text-end">Revenue</th>
+                                <th scope="col" class="text-end">Products</th>
+                                <th scope="col" class="text-end">Services</th>
                             </tr>
                         </thead>
                         <tbody id="comparisonBody"></tbody>
@@ -179,7 +179,7 @@ include APPPATH . 'Views/includes/header.php';
             plugins: { legend: { display: false } },
             scales: {
                 x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } },
-                y: { grid: { color: '#f0f0f0' }, ticks: { callback: function (v) { return '₱' + Number(v).toLocaleString(); } } }
+                y: { min: 0, grid: { color: '#f0f0f0' }, ticks: { callback: function (v) { return '₱' + Number(v).toLocaleString(); } } }
             }
         }
     });
@@ -258,6 +258,7 @@ include APPPATH . 'Views/includes/header.php';
         var servicePct = data.chart.services_percentage || 0;
         splitChart.data.datasets[0].data = [productPct, servicePct];
         splitChart.update();
+        document.getElementById('splitChart').setAttribute('aria-label', 'Products versus services chart: Products ' + productPct + '%, Services ' + servicePct + '%');
         document.getElementById('splitProductsLabel').textContent = productPct + '%';
         document.getElementById('splitServicesLabel').textContent = servicePct + '%';
 
@@ -333,6 +334,7 @@ include APPPATH . 'Views/includes/header.php';
             render(data);
         }).catch(function (err) {
             els.message.textContent = err.message;
+            document.getElementById('totalRevenueValue').textContent = '—';
             els.message.classList.remove('d-none');
         });
     }

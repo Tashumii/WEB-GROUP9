@@ -25,7 +25,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
                     <div class="input-group ms-md-auto" style="max-width:260px;">
                         <span class="input-group-text bg-white"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input type="search" id="itemSearch" class="form-control ui-input border-start-0"
-                            placeholder="Search item">
+                            placeholder="Search item" aria-label="Search item">
                     </div>
                     <?php if ($canAddCatalogItem): ?>
                     <button type="button" class="btn btn-pill" data-bs-toggle="modal" data-bs-target="#quickAddModal">
@@ -38,10 +38,10 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
                     <table class="table sales-table align-middle mb-0" id="itemTable">
                         <thead>
                             <tr>
-                                <th>Name</th>
-                                <th>Type</th>
-                                <th class="text-end">Unit price</th>
-                                <th></th>
+                                <th scope="col">Name</th>
+                                <th scope="col">Type</th>
+                                <th scope="col" class="text-end">Unit price</th>
+                                <th scope="col"></th>
                             </tr>
                         </thead>
                         <tbody id="itemBody"></tbody>
@@ -55,7 +55,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
     <div class="col-xl-4">
         <section class="ui-card h-100">
             <div class="ui-card-body d-flex flex-column" style="min-height:360px;">
-                <strong class="d-block mb-3">Order summary</strong>
+                <h2 class="d-block mb-3 h6">Order summary</h2>
 
                 <div id="cartEmpty" class="text-muted text-center py-4" style="font-size:.82rem;">
                     No items added yet.
@@ -65,10 +65,10 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
                     <table class="table sales-table align-middle mb-0" id="cartTable" style="display:none;">
                         <thead>
                             <tr>
-                                <th>Item</th>
-                                <th class="text-end">Qty</th>
-                                <th class="text-end">Subtotal</th>
-                                <th></th>
+                                <th scope="col">Item</th>
+                                <th scope="col" class="text-end">Qty</th>
+                                <th scope="col" class="text-end">Subtotal</th>
+                                <th scope="col"></th>
                             </tr>
                         </thead>
                         <tbody id="cartBody"></tbody>
@@ -86,7 +86,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
                     <button type="button" class="btn btn-pill d-none" id="undoSaleBtn" title="Undo the last recorded sale">Undo last sale</button>
                 </div>
 
-                <div id="savedMsg" class="text-center mt-2 d-none" style="font-size:.8rem;"></div>
+                <div id="savedMsg" class="text-center mt-2 d-none" role="status" aria-live="polite" style="font-size:.8rem;"></div>
             </div>
         </section>
     </div>
@@ -103,7 +103,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <div id="quickAddMsg" class="d-none mb-3" style="font-size:.8rem;"></div>
+                    <div id="quickAddMsg" class="d-none mb-3" role="status" aria-live="polite" style="font-size:.8rem;"></div>
 
                     <div class="mb-3">
                         <label for="quickAddType" class="field-label">Type</label>
@@ -274,6 +274,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
             }
             qtyInput.value = item.qty;
             qtyInput.dataset.key = key;
+            qtyInput.setAttribute('aria-label', 'Quantity for ' + item.name);
             qtyCell.appendChild(qtyInput);
             tr.appendChild(qtyCell);
 
@@ -289,6 +290,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
             removeBtn.type = 'button';
             removeBtn.className = 'edit-btn remove-btn';
             removeBtn.dataset.key = key;
+            removeBtn.setAttribute('aria-label', 'Remove ' + item.name);
             removeBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
             actionCell.appendChild(removeBtn);
             tr.appendChild(actionCell);
@@ -301,6 +303,7 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
         els.cartTable.style.display = hasItems ? '' : 'none';
         els.cartEmpty.style.display = hasItems ? 'none' : '';
         els.saveBtn.disabled = !hasItems;
+        els.saveBtn.title = hasItems ? '' : 'Add at least one item first';
 
         els.cartBody.querySelectorAll('input[type=number]').forEach(function (input) {
             input.addEventListener('change', function () {
@@ -327,13 +330,29 @@ $canAddCatalogItem = in_array($currentRoleKey ?? '', ['owner', 'admin', 'staff']
         var type = activeTab ? activeTab.dataset.type : 'all';
         var query = els.search.value.toLowerCase().trim();
 
+        var visibleCount = 0;
+        var totalRows = 0;
         els.body.querySelectorAll('tr[data-type]').forEach(function (row) {
+            totalRows++;
             var visible = (type === 'all' || row.dataset.type === type);
             if (visible && query) {
                 visible = row.textContent.toLowerCase().indexOf(query) !== -1;
             }
+            if (visible) visibleCount++;
             row.style.display = visible ? '' : 'none';
         });
+        var noMatch = document.getElementById('noItemMatchRow');
+        if (visibleCount === 0 && totalRows > 0) {
+            if (!noMatch) {
+                noMatch = document.createElement('tr');
+                noMatch.id = 'noItemMatchRow';
+                noMatch.innerHTML = '<td colspan="4" class="text-center text-muted py-3">No items match your search.</td>';
+                els.body.appendChild(noMatch);
+            }
+            noMatch.style.display = '';
+        } else if (noMatch) {
+            noMatch.style.display = 'none';
+        }
     }
 
     els.body.addEventListener('click', function (event) {

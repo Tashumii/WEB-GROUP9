@@ -126,6 +126,13 @@ function showToast(message, isError) {
         var list = document.getElementById('jumpList');
         if (!palette || !input || !list) return;
         var items = Array.prototype.slice.call(list.querySelectorAll('.jump-item'));
+        items.forEach(function (item, idx) { item.id = 'jump-opt-' + idx; });
+        var emptyEl = document.createElement('div');
+        emptyEl.id = 'jumpEmpty';
+        emptyEl.className = 'jump-item text-muted text-center px-3 py-2';
+        emptyEl.textContent = 'No matches found.';
+        emptyEl.style.display = 'none';
+        list.appendChild(emptyEl);
         var lastFocused = null;
         var selectedIndex = -1;
 
@@ -139,6 +146,9 @@ function showToast(message, isError) {
             if (visible[idx]) {
                 visible[idx].setAttribute('aria-selected', 'true');
                 visible[idx].scrollIntoView({ block: 'nearest' });
+                input.setAttribute('aria-activedescendant', visible[idx].id || '');
+            } else {
+                input.removeAttribute('aria-activedescendant');
             }
         }
         function filter() {
@@ -148,6 +158,7 @@ function showToast(message, isError) {
                 item.style.display = haystack.indexOf(q) !== -1 ? '' : 'none';
             });
             var visible = visibleItems();
+            emptyEl.style.display = visible.length ? 'none' : '';
             syncSelection(visible.length ? 0 : -1);
         }
         function openPalette() {
@@ -180,6 +191,11 @@ function showToast(message, isError) {
             } else if (event.key === 'Escape') {
                 event.preventDefault();
                 closePalette(true);
+            } else if (event.key === 'Tab') {
+                // Focus trap: palette's only interactive element is this input;
+                // arrow keys move the selection, Enter activates it.
+                event.preventDefault();
+                input.focus();
             }
         });
         items.forEach(function (item) {

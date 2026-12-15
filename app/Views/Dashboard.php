@@ -12,21 +12,21 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Today's revenue</div>
-            <div class="stat-value" id="todayRevenue">₱0</div>
+            <div class="stat-value" id="todayRevenue">…</div>
             <div class="stat-note" id="todayNote">&nbsp;</div>
         </div>
     </div>
     <div class="col-6 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Revenue this month</div>
-            <div class="stat-value" id="monthRevenue">₱0</div>
+            <div class="stat-value" id="monthRevenue">…</div>
             <div class="stat-note" id="monthNote">&nbsp;</div>
         </div>
     </div>
     <div class="col-6 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Low stock items</div>
-            <div class="stat-value" id="lowStockCount">0</div>
+            <div class="stat-value" id="lowStockCount">…</div>
             <div class="stat-note" id="lowStockNote">Needs restocking</div>
         </div>
     </div>
@@ -39,19 +39,19 @@ include APPPATH . 'Views/includes/header.php';
         <section class="ui-card h-100">
             <div class="ui-card-body">
                 <div class="d-flex align-items-center justify-content-between mb-3">
-                    <strong>Recent sales</strong>
+                    <h2 class="h6 mb-0">Recent sales</h2>
                     <a href="<?= site_url('sales') ?>" class="btn btn-pill">View all</a>
                 </div>
                 <div class="table-responsive">
                     <table class="table sales-table align-middle mb-0">
                         <thead>
                             <tr>
-                                <th>Date</th>
-                                <th>Time</th>
-                                <th>Item</th>
-                                <th>Type</th>
-                                <th class="text-end">Qty</th>
-                                <th class="text-end">Total</th>
+                                <th scope="col">Date</th>
+                                <th scope="col">Time</th>
+                                <th scope="col">Item</th>
+                                <th scope="col">Type</th>
+                                <th scope="col" class="text-end">Qty</th>
+                                <th scope="col" class="text-end">Total</th>
                             </tr>
                         </thead>
                         <tbody id="recentSalesBody"></tbody>
@@ -65,12 +65,12 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-xl-4">
         <section class="ui-card h-100">
             <div class="ui-card-body">
-                <strong class="d-block mb-2">Stock alerts</strong>
+                <h2 class="d-block mb-2 h6">Stock alerts</h2>
                 <div id="stockAlerts"></div>
                 <hr class="my-3">
 
                 <!-- insights -->
-                <strong class="d-block mb-2">Insights &amp; recommendations</strong>
+                <h2 class="d-block mb-2 h6">Insights &amp; recommendations</h2>
                 <div id="insights" style="font-size:.82rem;"></div>
               </div>
         </section>
@@ -179,6 +179,9 @@ include APPPATH . 'Views/includes/header.php';
             });
         }
     }).catch(function (err) {
+        document.getElementById('todayRevenue').textContent = '—';
+        document.getElementById('monthRevenue').textContent = '—';
+        document.getElementById('lowStockCount').textContent = '—';
         document.getElementById('recentSalesBody').innerHTML =
             '<tr><td colspan="6" class="text-center text-danger py-4">' + escapeHtml(err.message) + '</td></tr>';
     });

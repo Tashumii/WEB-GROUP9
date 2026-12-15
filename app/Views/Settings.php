@@ -605,6 +605,9 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
 
             body.querySelectorAll('.revoke-session-btn').forEach(function (button) {
                 button.addEventListener('click', function () {
+                  if (typeof window.appConfirm !== 'function') return;
+                  window.appConfirm('Sign out this session?', { title: 'Sign out session', confirmText: 'Sign out', danger: true }).then(function (ok) {
+                    if (!ok) return;
                     hideAlert('sessionsMsg');
                     button.disabled = true;
                     Api.post('sessions', {
@@ -621,6 +624,7 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
                         showAlert('sessionsMsg', 'danger', err.message);
                         button.disabled = false;
                     });
+                  });
                 });
             });
         }).catch(function (err) {
@@ -796,8 +800,11 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
     var revokeAllSessionsBtn = document.getElementById('revokeAllSessionsBtn');
     if (revokeAllSessionsBtn) {
         revokeAllSessionsBtn.addEventListener('click', function () {
-            hideAlert('sessionsMsg');
-            revokeAllSessionsBtn.disabled = true;
+            if (typeof window.appConfirm !== 'function') return;
+            window.appConfirm('Sign out all other devices? Your current session stays signed in.', { title: 'Sign out other devices', confirmText: 'Sign out others', danger: true }).then(function (ok) {
+              if (!ok) return;
+              hideAlert('sessionsMsg');
+              revokeAllSessionsBtn.disabled = true;
             Api.post('sessions', { action: 'revoke_all' }).then(function (data) {
                 showAlert('sessionsMsg', 'success', data.message);
                 loadSessions();
@@ -805,6 +812,7 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
                 showAlert('sessionsMsg', 'danger', err.message);
             }).then(function () {
                 revokeAllSessionsBtn.disabled = false;
+            });
             });
         });
     }
@@ -1023,7 +1031,10 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
             hideAlert('twoFactorMsg');
             var password = document.getElementById('disableTwoFactorPassword').value;
             var code = document.getElementById('disableTwoFactorCode').value.trim();
-            disableTwoFactorBtn.disabled = true;
+            if (typeof window.appConfirm !== 'function') return;
+            window.appConfirm('Disable two-factor authentication? Your account will be less secure. You can re-enable it any time.', { title: 'Disable 2FA', confirmText: 'Disable 2FA', danger: true }).then(function (ok) {
+              if (!ok) return;
+              disableTwoFactorBtn.disabled = true;
             Api.post('users', { action: 'two_factor_disable', password: password, code: code }).then(function (data) {
                 document.getElementById('disableTwoFactorPassword').value = '';
                 document.getElementById('disableTwoFactorCode').value = '';
@@ -1034,6 +1045,7 @@ $canCreateBusiness = ($canCreateBusiness ?? ! $isStaff) && ! $isStaff;
                 showTwoFactorMessage('danger', err.message);
             }).then(function () {
                 disableTwoFactorBtn.disabled = false;
+            });
             });
         });
     }

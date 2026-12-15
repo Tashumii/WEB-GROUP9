@@ -316,6 +316,18 @@ body:has(.sidebar) {
     background: #222;
 }
 
+.btn-ui-danger {
+    background: #b42318;
+    border-color: #b42318;
+    color: #fff;
+}
+
+.btn-ui-danger:hover {
+    background: #912018;
+    border-color: #912018;
+    color: #fff;
+}
+
 /* preference rows */
 .pref-row {
     display: flex;
@@ -776,7 +788,7 @@ a {
 
 .small-note {
     font-size: 10px;
-    color: #777
+    color: #5f6368
 }
 
 .hero .btn {
@@ -948,7 +960,7 @@ a {
 }
 
 .category:hover small {
-    color: #777
+    color: #5f6368
 }
 
 .how-card {
@@ -1076,7 +1088,7 @@ a {
 }
 
 .footer-note {
-    color: #777 !important;
+    color: #5f6368 !important;
     font-size: 8px !important
 }
 
@@ -1298,12 +1310,12 @@ a.nav-link:hover::after, a.nav-link:focus-visible::after { transform: scaleX(1);
 .sidebar-collapse-btn {
     margin-left: auto;
     flex-shrink: 0;
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 36px;
+    min-height: 44px;
     border: 1px solid #222;
     border-radius: 10px;
     background: rgba(255,255,255,0.06);
@@ -1321,7 +1333,7 @@ html.sidebar-collapsed .sidebar-collapse-btn i { transform: rotate(180deg); }
     padding-top: 0.85rem;
     border-top: 1px solid #1a1a1a;
     font-size: 0.68rem;
-    color: #777;
+    color: #5f6368;
     line-height: 1.5;
     text-align: center;
 }
@@ -1470,3 +1482,20 @@ html.sidebar-collapsed .sidebar-collapse-btn i { transform: rotate(180deg); }
     html.sidebar-collapsed .nav-item-link[data-tooltip]::after { transition: none; }
 }
 
+
+/* UX batch: mobile tables, touch targets, topbar wrap */
+.sidebar-user .btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+@media (max-width: 991px) {
+    .topbar-actions { flex-wrap: wrap; }
+}
+@media (max-width: 767px) {
+    .sales-table { min-width: 0; }
+    .sales-table thead th,
+    .sales-table tbody td { white-space: normal; }
+}

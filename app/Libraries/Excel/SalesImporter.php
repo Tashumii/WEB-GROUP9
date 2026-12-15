@@ -137,7 +137,7 @@ class SalesImporter
             $summary['stock_deducted_units'] = 0;
         }
 
-        return ['summary' => $summary, 'errors' => $plan['errors'], 'aborted' => $aborted];
+        return ['summary' => $summary, 'errors' => $plan['errors'], 'aborted' => $aborted, 'actions' => $plan['actions']];
     }
 
     private static function uuidV4(): string

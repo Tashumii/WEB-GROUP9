@@ -81,13 +81,16 @@ $excelTitles = [
                 <div id="excelImportResult" class="d-none">
                     <div id="excelImportSummary" class="fw-semibold mb-2" style="font-size:.88rem;"></div>
                     <div id="excelImportDetected" class="text-muted mb-2" style="font-size:.8rem;"></div>
+                    <div id="excelImportPreviewList" class="mb-2" style="font-size:.85rem;"></div>
                     <div class="table-responsive" style="max-height:240px;overflow-y:auto;">
                         <table class="table table-sm align-middle mb-0">
                             <thead><tr><th style="width:70px;">Row</th><th style="width:130px;">Field</th><th>Problem</th></tr></thead>
                             <tbody id="excelImportErrors"></tbody>
                         </table>
                     </div>
+                    <button type="button" class="btn btn-pill d-none mt-2" id="excelErrorReportBtn">Download error report (.csv)</button>
                 </div>
+                <div class="text-muted mt-2" style="font-size:.8rem;">Import becomes available after a successful Preview of the current file and options.</div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-pill" id="excelTemplateBtn">Download template</button>
@@ -120,12 +123,15 @@ $excelTitles = [
         atomic: document.getElementById('excelAtomic'),
         duplicate: document.getElementById('excelDuplicateAction'),
         missing: document.getElementById('excelMissingItem'),
-        deduct: document.getElementById('excelDeductStock')
+        deduct: document.getElementById('excelDeductStock'),
+        previewList: document.getElementById('excelImportPreviewList'),
+        reportBtn: document.getElementById('excelErrorReportBtn')
     };
     if (!els.file || !window.Api) return;
 
     var previewKey = null;
     var lastFailed = 0;
+    var lastErrors = [];
 
     function showMsg(text, isError) {
         els.msg.textContent = text;
@@ -143,8 +149,10 @@ $excelTitles = [
 
     function invalidatePreview() {
         previewKey = null;
+        lastErrors = [];
         els.importBtn.disabled = true;
         els.result.classList.add('d-none');
+        if (els.reportBtn) els.reportBtn.classList.add('d-none');
         hideMsg();
     }
 
@@ -168,7 +176,17 @@ $excelTitles = [
             return '<tr><td>' + escapeHtml(e.row) + '</td><td>' + escapeHtml(e.field || '') + '</td><td>' +
                 escapeHtml(e.message || '') + (e.value ? ' <span class="text-muted">(' + escapeHtml(e.value) + ')</span>' : '') + '</td></tr>';
         }).join('');
-        els.result.classList.toggle('d-none', !(parts.length || errs.length));
+        lastErrors = errs;
+        if (els.reportBtn) els.reportBtn.classList.toggle('d-none', !errs.length);
+        var items = data.preview_items || [];
+        if (els.previewList) {
+            els.previewList.innerHTML = items.length
+                ? '<strong>Preview:</strong><ul class="mb-0 ps-3">' + items.map(function (it) {
+                    return '<li>Row ' + escapeHtml(it.row) + ': ' + escapeHtml(it.action) + (it.name ? ' — ' + escapeHtml(it.name) : '') + '</li>';
+                  }).join('') + '</ul>'
+                : '';
+        }
+        els.result.classList.toggle('d-none', !(parts.length || errs.length || items.length));
         lastFailed = Number(s.failed_rows || 0);
     }
 
@@ -185,9 +203,35 @@ $excelTitles = [
     }
 
     function setBusy(busy) {
-        els.previewBtn.disabled = busy;
-        els.importBtn.disabled = busy || previewKey === null;
+        [els.previewBtn, els.importBtn].forEach(function (btn) {
+            if (busy) {
+                if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Working\u2026';
+            } else if (btn.dataset.origHtml) {
+                btn.innerHTML = btn.dataset.origHtml;
+            }
+            btn.disabled = busy || (btn === els.importBtn && previewKey === null);
+        });
     }
+
+    if (els.reportBtn) els.reportBtn.addEventListener('click', function () {
+        function cell(v) {
+            var s = String(v == null ? '' : v);
+            return '"' + s.replace(/"/g, '""') + '"';
+        }
+        var lines = ['Row,Field,Problem,Value'].concat(lastErrors.map(function (e) {
+            return [e.row, e.field || '', e.message || '', e.value || ''].map(cell).join(',');
+        }));
+        var blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = 'import-errors.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
 
     els.file.addEventListener('change', invalidatePreview);
     [els.duplicate, els.missing, els.deduct, els.atomic].forEach(function (el) {

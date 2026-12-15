@@ -486,7 +486,7 @@ include APPPATH . 'Views/includes/header.php';
         var status = activePill ? activePill.dataset.filter : 'all';
         if (status && status !== 'all') params.status = status;
         if (els.catFilter.value && els.catFilter.value !== 'all') params.category = els.catFilter.value;
-        Api.download('products/export', params, 'products.xlsx').catch(function (err) { showMessage(err.message || 'Export failed.', true); });
+        Api.download('products/export', params, 'products.xlsx').then(function () { showMessage('Export downloaded.', false); }).catch(function (err) { showMessage(err.message || 'Export failed.', true); });
     });
     window.addEventListener('excel-imported', function () { loadProducts(); });
 

@@ -153,6 +153,7 @@ class Sales extends ApiController
                 'summary' => $summary,
                 'errors' => array_slice($allErrors, 0, 100),
                 'detected_columns' => $read['detected'],
+                'preview_items' => $this->previewItemsFromActions($result['actions'] ?? [], 'sales'),
             ];
             if ($result['aborted']) {
                 $payload['success'] = false;

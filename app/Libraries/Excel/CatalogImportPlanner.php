@@ -34,6 +34,17 @@ class CatalogImportPlanner
         foreach ($validRows as $i => $entry) {
             $data = $entry['data'];
             $norm = self::normalizeName((string) $data['name']);
+
+            if (str_starts_with($norm, 'example')) {
+                $errors[] = [
+                    'row' => $entry['row'],
+                    'field' => 'name',
+                    'message' => 'This looks like the template EXAMPLE row. Delete it from your file before importing.',
+                    'value' => mb_substr((string) $data['name'], 0, 80),
+                ];
+                $actions[] = ['row' => $entry['row'], 'action' => 'error', 'data' => $data];
+                continue;
+            }
             $matches = $map[$norm] ?? [];
 
             if (count($matches) > 1) {

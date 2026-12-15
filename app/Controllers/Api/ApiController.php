@@ -312,6 +312,38 @@ abstract class ApiController extends BaseController
         return $result;
     }
 
+    /**
+     * Human-readable per-row preview list for import results (capped at 100).
+     *
+     * @return list<array{row:int,action:string,name:string}>
+     */
+    protected function previewItemsFromActions(array $actions, string $kind): array
+    {
+        $out = [];
+        foreach (array_slice($actions, 0, 100) as $action) {
+            $key = (string) ($action['action'] ?? '');
+            if ($kind === 'sales') {
+                $label = $key === 'insert'
+                    ? (isset($action['item']['create_data']) ? 'Will create item + import sale' : 'Will import sale')
+                    : ($key === 'skip' ? 'Will skip' : 'Error');
+            } else {
+                $label = match ($key) {
+                    'create' => 'Will create',
+                    'update' => 'Will update',
+                    'skip'   => 'Will skip',
+                    default  => 'Error',
+                };
+            }
+            $out[] = [
+                'row'    => (int) ($action['row'] ?? 0),
+                'action' => $label,
+                'name'   => mb_substr((string) ($action['data']['name'] ?? ''), 0, 120),
+            ];
+        }
+
+        return $out;
+    }
+
     /** Sends a temp .xlsx file as a download and deletes it afterwards. */
     protected function downloadTempFile(string $path, string $filename)
     {

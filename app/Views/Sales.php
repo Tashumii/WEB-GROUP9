@@ -229,8 +229,7 @@ include APPPATH . 'Views/includes/header.php';
         Api.download('sales/export', currentParams(), 'sales-history.xlsx').then(function () {
             window.showToast && window.showToast('Sales history exported.');
         }).catch(function (err) {
-            els.body.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">' + escapeHtml(err.message || 'Export failed.') + '</td></tr>';
-            els.empty.classList.add('d-none');
+            if (window.showToast) window.showToast(err.message || 'Export failed.', true);
         });
     });
     window.addEventListener('excel-imported', function () { loadSales(); });

@@ -97,4 +97,31 @@ class PlannerTest extends TestCase
         $this->assertSame(1, $plan['summary']['inactive_item_rows']);
         $this->assertCount(1, $plan['errors']); // service Print not in services catalog
     }
+
+    public function testCatalogExampleRowIsRejected(): void
+    {
+        $rows = [
+            ['row' => 2, 'data' => ['name' => 'EXAMPLE Ballpen', 'price' => 25]],
+            ['row' => 3, 'data' => ['name' => 'Real Pen', 'price' => 10]],
+        ];
+        $plan = CatalogImportPlanner::plan($rows, [], 'update');
+        $this->assertCount(1, $plan['errors']);
+        $this->assertStringContainsString('EXAMPLE', $plan['errors'][0]['message']);
+        $this->assertSame(1, $plan['summary']['created_rows']);
+    }
+
+    public function testSalesExampleRowIsRejected(): void
+    {
+        $rows = [
+            ['row' => 2, 'data' => ['name' => 'EXAMPLE Ballpen', 'item_type' => 'product', 'sold_at' => '2026-01-15 09:00:00', 'quantity' => 2, 'unit_price' => 25, 'total' => 50.0, 'source_ref' => 'EXAMPLE-001']],
+        ];
+        $plan = SalesImportPlanner::plan($rows, [], [], [], [
+            'missing_item_action' => 'create',
+            'duplicate_action'    => 'skip',
+            'deduct_stock'        => false,
+        ]);
+        $this->assertCount(1, $plan['errors']);
+        $this->assertSame(0, $plan['summary']['sales_imported']);
+        $this->assertSame(0, $plan['summary']['items_created']);
+    }
 }

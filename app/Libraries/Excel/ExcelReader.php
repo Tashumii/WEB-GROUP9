@@ -95,6 +95,14 @@ class ExcelReader
             if ($blank) {
                 continue;
             }
+            // Skip the TOTAL footer row written by the sales exporter so
+            // exported files round-trip through import without a bogus row.
+            if ($kind === 'sales'
+                && strtoupper(trim((string) ($data['name'] ?? ''))) === 'TOTAL'
+                && trim((string) ($data['item_type'] ?? '')) === ''
+                && trim((string) ($data['sold_at'] ?? '')) === '') {
+                continue;
+            }
             $rows[] = ['row' => $r, 'data' => $data];
         }
 

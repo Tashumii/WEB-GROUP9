@@ -45,6 +45,12 @@ class SalesImportPlanner
             $rowNum = $entry['row'];
             $ref = $data['source_ref'] ?? null;
 
+            if (str_starts_with(CatalogImportPlanner::normalizeName((string) $data['name']), 'example')) {
+                $errors[] = ['row' => $rowNum, 'field' => 'item_name', 'message' => 'This looks like the template EXAMPLE row. Delete it from your file before importing.', 'value' => mb_substr((string) $data['name'], 0, 80)];
+                $actions[] = ['row' => $rowNum, 'action' => 'error', 'data' => $data];
+                continue;
+            }
+
             if ($ref !== null && $ref !== '') {
                 if (isset($seenRefs[$ref])) {
                     if ($options['duplicate_action'] === 'error') {

@@ -262,6 +262,7 @@ abstract class CatalogController extends ApiController
                 'summary' => $summary,
                 'errors' => array_slice($allErrors, 0, 100),
                 'detected_columns' => $read['detected'],
+                'preview_items' => $this->previewItemsFromActions($result['actions'] ?? [], $kind),
             ];
             if ($result['aborted']) {
                 $payload['success'] = false;

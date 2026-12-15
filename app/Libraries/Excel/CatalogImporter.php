@@ -76,6 +76,6 @@ class CatalogImporter
             $summary = ['created_rows' => 0, 'updated_rows' => 0, 'skipped_rows' => $plan['summary']['skipped_rows']];
         }
 
-        return ['summary' => $summary, 'errors' => $plan['errors'], 'aborted' => $aborted];
+        return ['summary' => $summary, 'errors' => $plan['errors'], 'aborted' => $aborted, 'actions' => $plan['actions']];
     }
 }

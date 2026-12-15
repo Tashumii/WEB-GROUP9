@@ -447,7 +447,7 @@ include APPPATH . 'Views/includes/header.php';
         var activePill = els.pills.querySelector('.btn-pill.active');
         var status = activePill ? activePill.dataset.filter : 'all';
         if (status && status !== 'all') params.status = status;
-        Api.download('services/export', params, 'services.xlsx').catch(function (err) { showMessage(err.message || 'Export failed.', true); });
+        Api.download('services/export', params, 'services.xlsx').then(function () { showMessage('Export downloaded.', false); }).catch(function (err) { showMessage(err.message || 'Export failed.', true); });
     });
     window.addEventListener('excel-imported', function () { loadServices(); });
 

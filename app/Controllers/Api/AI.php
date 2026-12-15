@@ -115,9 +115,11 @@ class AI extends ApiController
             $lines[] = 'Consider demand, margin, competitor context (unknown), and stock levels. If no sales, suggest a trial price or promotion.';
             $prompt = implode("\n", $lines);
 
-            $url = rtrim((string) env('OPENCODE_URL', 'http://127.0.0.1:4096'), '/');
-            $password = (string) env('OPENCODE_PASSWORD', '');
-            $model = (string) env('OPENCODE_MODEL', '');
+            // Prefer process env (Docker) over CI env(): under mod_php an empty
+            // $_SERVER entry can shadow the real value and env() would return ''.
+            $url = rtrim((string) (getenv('OPENCODE_URL') ?: env('OPENCODE_URL', 'http://127.0.0.1:4096')), '/');
+            $password = (string) (getenv('OPENCODE_PASSWORD') ?: env('OPENCODE_PASSWORD', ''));
+            $model = (string) (getenv('OPENCODE_MODEL') ?: env('OPENCODE_MODEL', ''));
 
             $authHeader = $password !== '' ? 'Authorization: Basic ' . base64_encode('opencode:' . $password) : '';
 
@@ -145,9 +147,9 @@ class AI extends ApiController
                 return ['code' => $code, 'body' => $resp, 'error' => $err];
             };
 
-            $create = $call('POST', '/session', json_encode(['title' => 'pricing-advice']));
+            $create = $call('POST', '/session', json_encode(['title' => 'pricing-advice'], JSON_INVALID_UTF8_SUBSTITUTE));
             if ($create['code'] < 200 || $create['code'] >= 300) {
-                throw new ApiException('OpenCode server unreachable: ' . ($create['error'] ?: 'HTTP ' . $create['code']), 502);
+                throw new ApiException('OpenCode server unreachable: ' . ($create['error'] ?: 'HTTP ' . $create['code'] . ' ' . mb_substr(trim((string) ($create['body'] ?? '')), 0, 200)), 502);
             }
             $session = json_decode((string) $create['body'], true);
             // V2 responses are data-enveloped; accepting an unwrapped response
@@ -178,9 +180,9 @@ class AI extends ApiController
                     }
                 }
 
-                $send = $call('POST', '/session/' . $encodedSid . '/prompt', json_encode($msgBody));
+                $send = $call('POST', '/session/' . $encodedSid . '/prompt', json_encode($msgBody, JSON_INVALID_UTF8_SUBSTITUTE));
                 if ($send['code'] < 200 || $send['code'] >= 300) {
-                    throw new ApiException('OpenCode request failed: ' . ($send['error'] ?: 'HTTP ' . $send['code']), 502);
+                    throw new ApiException('OpenCode request failed: ' . ($send['error'] ?: 'HTTP ' . $send['code'] . ' ' . mb_substr(trim((string) ($send['body'] ?? '')), 0, 200)), 502);
                 }
 
                 $deadline = microtime(true) + self::OPENCODE_WAIT_SECONDS;

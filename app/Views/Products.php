@@ -12,14 +12,14 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Products revenue</div>
-            <div class="stat-value" id="prodRevenue">₱0</div>
+            <div class="stat-value" id="prodRevenue">…</div>
             <div class="stat-note" id="prodRevenueNote">All recorded sales</div>
         </div>
     </div>
     <div class="col-6 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Active products</div>
-            <div class="stat-value" id="prodActive">0</div>
+            <div class="stat-value" id="prodActive">…</div>
             <div class="stat-note" id="prodActiveNote">0 low stock</div>
         </div>
     </div>
@@ -45,7 +45,7 @@ include APPPATH . 'Views/includes/header.php';
                         <button type="button" class="btn btn-pill active">Products</button>
                         <a href="<?= site_url('services') ?>" class="btn btn-pill">Services</a>
                     </div>
-                    <div class="input-group ms-md-auto" style="max-width:260px;">
+                    <div class="input-group ms-md-auto" style="max-width:200px;min-width:150px;">
                         <span class="input-group-text bg-white"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>
                         <input type="search" id="search" name="search" class="form-control ui-input border-start-0"
                             placeholder="Search by name or category…" aria-label="Search by name or category" autocomplete="off">
@@ -146,11 +146,11 @@ include APPPATH . 'Views/includes/header.php';
 </div>
 
 <!-- AI pricing advice modal -->
-<div class="modal fade" id="aiAdviceModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="aiAdviceModal" tabindex="-1" aria-labelledby="aiAdviceTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="fa-solid fa-robot me-2"></i>Smart pricing advice</h5>
+                <h5 class="modal-title" id="aiAdviceTitle"><i class="fa-solid fa-robot me-2"></i>Smart pricing advice</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
@@ -325,7 +325,10 @@ include APPPATH . 'Views/includes/header.php';
         var catFilter = (els.catFilter.value || 'all').toLowerCase();
         var hasCat = catFilter !== 'all';
 
+        var visibleCount = 0;
+        var totalRows = 0;
         els.body.querySelectorAll('tr[data-status]').forEach(function (row) {
+            totalRows++;
             var visible = (filter === 'all' || row.dataset.status === filter);
             if (visible && hasCat) {
                 visible = (row.dataset.category || '').toLowerCase() === catFilter;
@@ -333,8 +336,21 @@ include APPPATH . 'Views/includes/header.php';
             if (visible && query) {
                 visible = (row.dataset.category + ' ' + row.textContent).toLowerCase().indexOf(query) !== -1;
             }
+            if (visible) visibleCount++;
             row.style.display = visible ? '' : 'none';
         });
+        var noMatch = document.getElementById('noMatchRow');
+        if (visibleCount === 0 && totalRows > 0) {
+            if (!noMatch) {
+                noMatch = document.createElement('tr');
+                noMatch.id = 'noMatchRow';
+                noMatch.innerHTML = '<td colspan="6" class="text-center text-muted py-3">No products match your filters.</td>';
+                els.body.appendChild(noMatch);
+            }
+            noMatch.style.display = '';
+        } else if (noMatch) {
+            noMatch.style.display = 'none';
+        }
     }
 
     function loadProducts() {
@@ -346,6 +362,8 @@ include APPPATH . 'Views/includes/header.php';
             updateStats(data);
             applyFilters();
         }).catch(function (err) {
+            document.getElementById('prodRevenue').textContent = '—';
+            document.getElementById('prodActive').textContent = '—';
             showMessage(err.message, true);
         });
     }

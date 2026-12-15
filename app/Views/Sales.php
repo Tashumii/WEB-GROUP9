@@ -1,6 +1,6 @@
 <?php
 
-$pageTitle    = 'Sales history';
+$pageTitle    = 'Sales History';
 $pageSubtitle = 'Every recorded sale, with quantity, unit price and total';
 $activePage   = 'sales';
 
@@ -59,19 +59,19 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label" id="salesTotalLabel">Total sales</div>
-            <div class="stat-value" id="salesTotal">₱0</div>
+            <div class="stat-value" id="salesTotal">…</div>
         </div>
     </div>
     <div class="col-6 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Records in range</div>
-            <div class="stat-value" id="recordCount">0</div>
+            <div class="stat-value" id="recordCount">…</div>
         </div>
     </div>
     <div class="col-6 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Products vs services</div>
-            <div class="stat-value" id="mixValue">0% / 0%</div>
+            <div class="stat-value" id="mixValue">—</div>
         </div>
     </div>
 </section>
@@ -83,13 +83,13 @@ include APPPATH . 'Views/includes/header.php';
             <table class="table sales-table align-middle mb-0" id="table">
                 <thead>
                     <tr>
-                        <th>Date</th>
-                        <th>Time</th>
-                        <th>Item</th>
-                        <th>Type</th>
-                        <th class="text-end">Qty</th>
-                        <th class="text-end">Unit price</th>
-                        <th class="text-end">Total</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">Time</th>
+                        <th scope="col">Item</th>
+                        <th scope="col">Type</th>
+                        <th scope="col" class="text-end">Qty</th>
+                        <th scope="col" class="text-end">Unit price</th>
+                        <th scope="col" class="text-end">Total</th>
                     </tr>
                 </thead>
                 <tbody id="salesBody"></tbody>
@@ -182,6 +182,9 @@ include APPPATH . 'Views/includes/header.php';
         Api.get('sales', currentParams()).then(render).catch(function (err) {
             els.body.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">' + escapeHtml(err.message) + '</td></tr>';
             els.empty.classList.add('d-none');
+            els.total.textContent = '—';
+            els.count.textContent = '—';
+            els.mix.textContent = '—';
         });
     }
 

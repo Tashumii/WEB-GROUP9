@@ -21,14 +21,14 @@ include APPPATH . 'Views/includes/header.php';
     <div class="col-12 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Services revenue</div>
-            <div class="stat-value" id="svcRevenue">₱0</div>
+            <div class="stat-value" id="svcRevenue">…</div>
             <div class="stat-note" id="svcRevenueNote">All recorded sales</div>
         </div>
     </div>
     <div class="col-6 col-md-4">
         <div class="ui-card stat">
             <div class="stat-label">Active services</div>
-            <div class="stat-value" id="svcActive">0</div>
+            <div class="stat-value" id="svcActive">…</div>
             <div class="stat-note" id="svcActiveNote">0 unavailable</div>
         </div>
     </div>
@@ -57,15 +57,15 @@ include APPPATH . 'Views/includes/header.php';
                     <div class="input-group ms-md-auto" style="max-width:280px;">
                         <span class="input-group-text bg-white"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input type="search" id="search" class="form-control ui-input border-start-0"
-                            placeholder="Search services">
+                            placeholder="Search services" aria-label="Search services">
                     </div>
                 </div>
 
                 <!-- status pills -->
                 <div class="d-flex flex-wrap gap-2 mb-3" id="pills">
-                    <button type="button" class="btn btn-pill active" data-filter="all">All - 6</button>
-                    <button type="button" class="btn btn-pill" data-filter="available">Available - 5</button>
-                    <button type="button" class="btn btn-pill" data-filter="unavailable">Unavailable - 1</button>
+                    <button type="button" class="btn btn-pill active" data-filter="all">All</button>
+                    <button type="button" class="btn btn-pill" data-filter="available">Available</button>
+                    <button type="button" class="btn btn-pill" data-filter="unavailable">Unavailable</button>
                 </div>
 
                 <div class="table-responsive">
@@ -137,7 +137,7 @@ include APPPATH . 'Views/includes/header.php';
                         <button type="button" class="btn btn-pill d-none" id="deleteServiceBtn">Delete</button>
                     </div>
 
-                    <div id="serviceMsg" class="text-center mt-2 d-none" style="font-size:0.8rem;"></div>
+                    <div id="serviceMsg" class="text-center mt-2 d-none" role="status" aria-live="polite" style="font-size:0.8rem;"></div>
                 </form>
             </div>
         </section>
@@ -146,11 +146,11 @@ include APPPATH . 'Views/includes/header.php';
 </div>
 
 <!-- AI pricing advice modal -->
-<div class="modal fade" id="aiAdviceModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="aiAdviceModal" tabindex="-1" aria-labelledby="aiAdviceTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="fa-solid fa-robot me-2"></i>Smart pricing advice</h5>
+                <h5 class="modal-title" id="aiAdviceTitle"><i class="fa-solid fa-robot me-2"></i>Smart pricing advice</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
@@ -279,13 +279,29 @@ include APPPATH . 'Views/includes/header.php';
         var filter = activePill ? activePill.dataset.filter : 'all';
         var query = els.search.value.toLowerCase().trim();
 
+        var visibleCount = 0;
+        var totalRows = 0;
         els.body.querySelectorAll('tr[data-status]').forEach(function (row) {
+            totalRows++;
             var visible = (filter === 'all' || row.dataset.status === filter);
             if (visible && query) {
                 visible = row.textContent.toLowerCase().indexOf(query) !== -1;
             }
+            if (visible) visibleCount++;
             row.style.display = visible ? '' : 'none';
         });
+        var noMatch = document.getElementById('noMatchRow');
+        if (visibleCount === 0 && totalRows > 0) {
+            if (!noMatch) {
+                noMatch = document.createElement('tr');
+                noMatch.id = 'noMatchRow';
+                noMatch.innerHTML = '<td colspan="5" class="text-center text-muted py-3">No services match your filters.</td>';
+                els.body.appendChild(noMatch);
+            }
+            noMatch.style.display = '';
+        } else if (noMatch) {
+            noMatch.style.display = 'none';
+        }
     }
 
     function loadServices() {
@@ -296,6 +312,8 @@ include APPPATH . 'Views/includes/header.php';
             updatePillCounts(data.counts);
             applyFilters();
         }).catch(function (err) {
+            document.getElementById('svcRevenue').textContent = '—';
+            document.getElementById('svcActive').textContent = '—';
             showMessage(err.message, true);
         });
     }

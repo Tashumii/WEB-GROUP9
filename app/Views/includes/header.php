@@ -61,7 +61,6 @@ $navigation = array_values(array_filter($navigation, static function (array $ite
     <script src="<?= base_url('js/api.js') ?>?v=<?= (int) @filemtime(FCPATH . 'js/api.js') ?>"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="<?= base_url('js/confirm.js') ?>?v=<?= (int) @filemtime(FCPATH . 'js/confirm.js') ?>"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body class="dashboard-layout">
 <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -134,7 +133,7 @@ $navigation = array_values(array_filter($navigation, static function (array $ite
         </div>
     </header>
 
-    <main class="content" id="main-content">
+    <main class="content" id="main-content" tabindex="-1">
         <div id="toastRegion" role="status" aria-live="polite" aria-atomic="false"></div>
         <div id="jumpPalette" hidden role="dialog" aria-modal="true" aria-label="Jump to page or action">
             <div class="jump-box">
@@ -160,6 +159,14 @@ $navigation = array_values(array_filter($navigation, static function (array $ite
             document.body.classList.toggle('sidebar-open', open);
             if (backdrop) backdrop.hidden = !open;
             if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            var mainEl = document.querySelector('.main');
+            if (mainEl) {
+                if (open) { mainEl.setAttribute('inert', ''); } else { mainEl.removeAttribute('inert'); }
+            }
+            if (open && sidebar) {
+                var firstNav = sidebar.querySelector('.nav-item-link');
+                if (firstNav) firstNav.focus();
+            }
             if (!open && returnFocus && toggle && window.matchMedia('(max-width: 991.98px)').matches) toggle.focus();
         }
 

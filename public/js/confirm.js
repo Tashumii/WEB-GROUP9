@@ -18,6 +18,7 @@
             modalEl.setAttribute('tabindex', '-1');
             modalEl.setAttribute('role', 'dialog');
             modalEl.setAttribute('aria-modal', 'true');
+            modalEl.setAttribute('aria-labelledby', 'appConfirmTitle');
 
             var dialog = document.createElement('div');
             dialog.className = 'modal-dialog modal-dialog-centered';
@@ -28,6 +29,7 @@
             header.className = 'modal-header';
             var titleEl = document.createElement('h5');
             titleEl.className = 'modal-title';
+            titleEl.id = 'appConfirmTitle';
             titleEl.textContent = title;
             var closeBtn = document.createElement('button');
             closeBtn.type = 'button';

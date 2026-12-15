@@ -297,8 +297,8 @@ abstract class ApiController extends BaseController
         if ((int) $file->getSize() > 5242880) {
             throw new ApiException('File is too large (max 5 MB).', 413);
         }
-        if (strtolower((string) $file->getClientExtension()) !== 'xlsx') {
-            throw new ApiException('Please upload an .xlsx file. Save your spreadsheet as .xlsx and try again.', 400);
+        if (! in_array(strtolower((string) $file->getClientExtension()), ['xlsx', 'xls', 'csv'], true)) {
+            throw new ApiException('Please upload an Excel (.xlsx/.xls) or CSV file.', 400);
         }
 
         $result = \App\Libraries\Excel\ExcelReader::read($file->getTempName(), $kind);

@@ -21,14 +21,25 @@ class ExcelReader
      */
     public static function read(string $path, string $kind): array
     {
-        self::guardZip($path);
+        $type = self::detectType($path);
+        if ($type === 'xlsx') {
+            self::guardZip($path);
+        }
 
         try {
-            $reader = IOFactory::createReader('Xlsx');
+            if ($type === 'csv') {
+                $reader = IOFactory::createReader('Csv');
+                $reader->setDelimiter(self::detectDelimiter($path));
+                $reader->setInputEncoding(self::detectEncoding($path));
+            } else {
+                $reader = IOFactory::createReader($type === 'xls' ? 'Xls' : 'Xlsx');
+            }
             $reader->setReadDataOnly(true);
             $spreadsheet = $reader->load($path);
+        } catch (ApiException $e) {
+            throw $e;
         } catch (\Throwable $e) {
-            throw new ApiException('Could not read this Excel file. Save it as .xlsx and try again.', 400);
+            throw new ApiException('Could not read this file. Save it as .xlsx, .xls or .csv and try again.', 400);
         }
 
         $sheet = $spreadsheet->getSheet(0);
@@ -93,6 +104,64 @@ class ExcelReader
             'detected' => $detected,
             'header_row' => $bestRow,
         ];
+    }
+
+    /** Sniffs the real format from magic bytes — never trusts the client filename. */
+    private static function detectType(string $path): string
+    {
+        $handle = @fopen($path, 'rb');
+        if ($handle === false) {
+            throw new ApiException('Uploaded file could not be read.', 400);
+        }
+        $head = fread($handle, 8192);
+        fclose($handle);
+        $head = is_string($head) ? $head : '';
+
+        if (str_starts_with($head, 'PK')) {
+            return 'xlsx';
+        }
+        if (str_starts_with($head, "\xD0\xCF\x11\xE0")) {
+            return 'xls';
+        }
+        if (str_contains($head, "\0")) {
+            throw new ApiException('This file is not a valid Excel workbook or CSV. Save it as .xlsx, .xls or .csv and try again.', 400);
+        }
+
+        return 'csv';
+    }
+
+    private static function detectDelimiter(string $path): string
+    {
+        $sample = self::sample($path);
+        foreach (explode("\n", $sample) as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            $counts = [',' => substr_count($line, ','), ';' => substr_count($line, ';'), "\t" => substr_count($line, "\t")];
+            $best = array_search(max($counts), $counts, true);
+
+            return $best === false ? ',' : $best;
+        }
+
+        return ',';
+    }
+
+    private static function detectEncoding(string $path): string
+    {
+        // Windows Excel CSV exports are often ANSI (CP1252); invalid UTF-8 => convert from CP1252.
+        return mb_check_encoding(self::sample($path), 'UTF-8') ? 'UTF-8' : 'Windows-1252';
+    }
+
+    private static function sample(string $path): string
+    {
+        $handle = @fopen($path, 'rb');
+        if ($handle === false) {
+            return '';
+        }
+        $data = fread($handle, 65536);
+        fclose($handle);
+
+        return is_string($data) ? $data : '';
     }
 
     private static function guardZip(string $path): void

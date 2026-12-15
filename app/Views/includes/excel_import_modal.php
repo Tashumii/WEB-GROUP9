@@ -72,8 +72,8 @@ $excelTitles = [
                         </div>
                     </div>
                     <div class="col-12">
-                        <label for="excelFile" class="field-label">Excel file (.xlsx, max 5 MB)</label>
-                        <input type="file" id="excelFile" class="form-control ui-input" accept=".xlsx">
+                        <label for="excelFile" class="field-label">Excel file (.xlsx/.xls/.csv, max 5 MB)</label>
+                        <input type="file" id="excelFile" class="form-control ui-input" accept=".xlsx,.xls,.csv">
                     </div>
                 </div>
 

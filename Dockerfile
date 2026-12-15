@@ -13,14 +13,16 @@ RUN composer dump-autoload --no-dev --optimize --no-scripts --ignore-platform-re
 FROM php:8.3-apache
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libicu-dev \
- && docker-php-ext-install -j"$(nproc)" intl mysqli \
+ && apt-get install -y --no-install-recommends libicu-dev libzip-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev \
+ && docker-php-ext-configure gd --with-freetype --with-jpeg \
+ && docker-php-ext-install -j"$(nproc)" intl mysqli zip gd \
  && a2enmod rewrite remoteip \
  && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
  && rm -rf /var/lib/apt/lists/*
 
 # Apache: serve /public on port 8080 (Fly's default internal_port) and pass the real visitor IP through.
 COPY deploy/fly/apache-vhost.conf /etc/apache2/sites-available/000-default.conf
+COPY deploy/php-overrides.ini $PHP_INI_DIR/conf.d/zz-sales-tracker.ini
 RUN sed -ri 's/^Listen 80$/Listen 8080/' /etc/apache2/ports.conf
 
 COPY --from=vendor /app /var/www/html

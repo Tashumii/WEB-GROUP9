@@ -9,6 +9,8 @@ include APPPATH . 'Views/includes/header.php';
 
 <!-- action button -->
 <div class="d-flex justify-content-end gap-2 mb-3">
+    <button type="button" class="btn btn-pill" data-excel-for="services" data-bs-toggle="modal" data-bs-target="#excelImportModal"><i class="fa-solid fa-file-import me-1"></i>Import</button>
+    <button type="button" class="btn btn-pill" data-excel-for="services" id="exportServicesBtn"><i class="fa-solid fa-file-export me-1"></i>Export</button>
     <button type="button" class="btn btn-pill active" id="addServiceBtn">
         <i class="fa-solid fa-plus"></i> Add service
     </button>
@@ -166,6 +168,8 @@ include APPPATH . 'Views/includes/header.php';
         </div>
     </div>
 </div>
+
+<?php $excelKind = 'services'; include APPPATH . 'Views/includes/excel_import_modal.php'; ?>
 
 <script>
 (function () {
@@ -435,6 +439,17 @@ include APPPATH . 'Views/includes/header.php';
     });
 
     els.search.addEventListener('input', applyFilters);
+
+    var exportBtn = document.getElementById('exportServicesBtn');
+    if (exportBtn) exportBtn.addEventListener('click', function () {
+        var params = {};
+        if (els.search.value.trim()) params.search = els.search.value.trim();
+        var activePill = els.pills.querySelector('.btn-pill.active');
+        var status = activePill ? activePill.dataset.filter : 'all';
+        if (status && status !== 'all') params.status = status;
+        Api.download('services/export', params, 'services.xlsx').catch(function (err) { showMessage(err.message || 'Export failed.', true); });
+    });
+    window.addEventListener('excel-imported', function () { loadServices(); });
 
     loadServices();
 })();

@@ -30,3 +30,12 @@ $routes->match(['get', 'post', 'put', 'patch', 'delete'], 'api/sales', 'Api\\Sal
 $routes->match(['get', 'post', 'put', 'patch', 'delete'], 'api/record-sales', 'Api\\RecordSales::index');
 $routes->match(['get', 'post', 'put', 'patch', 'delete'], 'api/analytics', 'Api\\Analytics::index');
 $routes->match(['get', 'post', 'put', 'patch', 'delete'], 'api/ai', 'Api\\AI::index');
+$routes->post('api/products/import', 'Api\\Products::importExcel');
+$routes->get('api/products/export', 'Api\\Products::exportExcel');
+$routes->get('api/products/template', 'Api\\Products::templateExcel');
+$routes->post('api/services/import', 'Api\\Services::importExcel');
+$routes->get('api/services/export', 'Api\\Services::exportExcel');
+$routes->get('api/services/template', 'Api\\Services::templateExcel');
+$routes->post('api/sales/import', 'Api\\Sales::importExcel');
+$routes->get('api/sales/export', 'Api\\Sales::exportExcel');
+$routes->get('api/sales/template', 'Api\\Sales::templateExcel');

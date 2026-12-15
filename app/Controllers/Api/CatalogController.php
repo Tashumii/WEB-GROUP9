@@ -45,9 +45,9 @@ abstract class CatalogController extends ApiController
         });
     }
 
-    private function listItems(array $catalog, int $businessId)
+    /** @return array{0: list<string>, 1: list<mixed>} WHERE fragments + bound params for catalog list/export */
+    private function catalogWhere(array $catalog, int $businessId): array
     {
-        $table = $catalog['table'];
         $type = $catalog['type'];
         $search = trim((string) ($this->request->getGet('search') ?? $this->request->getGet('q') ?? ''));
         $status = trim((string) ($this->request->getGet('status') ?? 'all'));
@@ -78,6 +78,14 @@ abstract class CatalogController extends ApiController
         } elseif (in_array($status, ['unavailable', 'inactive'], true)) {
             $where[] = "status = 'inactive'";
         }
+
+        return [$where, $params];
+    }
+
+    private function listItems(array $catalog, int $businessId)
+    {
+        $type = $catalog['type'];
+        [$where, $params] = $this->catalogWhere($catalog, $businessId);
 
         $model = $type === 'product' ? new ProductModel() : new ServiceModel();
         $rows = $model->db->query('SELECT * FROM ' . $model->table . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY id DESC', $params)->getResultArray();
@@ -190,6 +198,160 @@ abstract class CatalogController extends ApiController
         }
         $model->builder()->where(['id' => $id, 'business_id' => $businessId])->delete();
         return $this->json(['success' => true, 'message' => ucfirst($catalog['type']) . ' deleted']);
+    }
+
+    public function importExcel()
+    {
+        $catalog = $this->catalog();
+        $kind = $catalog['type'] === 'product' ? 'products' : 'services';
+
+        return $this->dispatchUpload(function ($userId, $businessId, $file, array $fields) use ($catalog, $kind) {
+            $this->requireAdmin((int) $businessId);
+            $read = $this->readImportFile($file, $kind, 5000);
+
+            $valid = [];
+            $errors = [];
+            foreach ($read['rows'] as $entry) {
+                $result = $kind === 'products'
+                    ? \App\Libraries\Excel\RowValidators::validateProductRow($entry['data'])
+                    : \App\Libraries\Excel\RowValidators::validateServiceRow($entry['data']);
+                foreach ($result['errors'] as $error) {
+                    $errors[] = ['row' => $entry['row']] + $error;
+                }
+                if ($result['data'] !== null) {
+                    $valid[] = ['row' => $entry['row'], 'data' => $result['data']];
+                }
+            }
+
+            $mode = (($fields['mode'] ?? 'preview') === 'import') ? 'import' : 'preview';
+            $duplicateAction = in_array($fields['duplicate_action'] ?? '', ['skip', 'update', 'create'], true) ? $fields['duplicate_action'] : 'update';
+            $atomic = filter_var($fields['atomic'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+            $result = (new \App\Libraries\Excel\CatalogImporter($this->db))->import(
+                $catalog['type'],
+                (int) $businessId,
+                $valid,
+                $duplicateAction,
+                $mode === 'preview',
+                $atomic
+            );
+
+            $allErrors = array_merge($errors, $result['errors']);
+            $failedRows = (count($read['rows']) - count($valid)) + count($result['errors']);
+            $summary = $result['summary'] + [
+                'total_rows' => count($read['rows']),
+                'valid_rows' => count($valid),
+                'failed_rows' => $failedRows,
+                'errors_truncated' => count($allErrors) > 100,
+                'ignored_columns' => $read['ignored'],
+            ];
+            log_message('info', '[ExcelImport] business={business} user={user} kind={kind} mode={mode} created={created} updated={updated} skipped={skipped} failed={failed}', [
+                'business' => $businessId,
+                'user' => $userId,
+                'kind' => $kind,
+                'mode' => $mode,
+                'created' => $summary['created_rows'],
+                'updated' => $summary['updated_rows'],
+                'skipped' => $summary['skipped_rows'],
+                'failed' => $failedRows,
+            ]);
+
+            $payload = [
+                'mode' => $mode,
+                'preview' => $mode === 'preview',
+                'summary' => $summary,
+                'errors' => array_slice($allErrors, 0, 100),
+                'detected_columns' => $read['detected'],
+            ];
+            if ($result['aborted']) {
+                $payload['success'] = false;
+                $payload['error'] = 'Import aborted: ' . $failedRows . ' row(s) failed. No changes were saved.';
+
+                return $this->json($payload, 422);
+            }
+            $payload['success'] = true;
+
+            return $this->json($payload);
+        });
+    }
+
+    public function exportExcel()
+    {
+        $catalog = $this->catalog();
+        $kind = $catalog['type'] === 'product' ? 'products' : 'services';
+
+        return $this->dispatchDownload(function ($userId, $businessId) use ($catalog, $kind) {
+            $this->requireAdmin((int) $businessId);
+            [$where, $params] = $this->catalogWhere($catalog, (int) $businessId);
+            $model = $catalog['type'] === 'product' ? new ProductModel() : new ServiceModel();
+            $rows = $model->db->query(
+                'SELECT * FROM ' . $model->table . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY name ASC, id ASC LIMIT 20001',
+                $params
+            )->getResultArray();
+            if (count($rows) > 20000) {
+                throw new ApiException('Too many rows to export (max 20,000). Narrow the filters first.', 422);
+            }
+
+            if ($catalog['type'] === 'product') {
+                $headers = ['id', 'name', 'category', 'price', 'stock_qty', 'status', 'created_at'];
+                $mapped = array_map(static fn (array $row): array => [
+                    'id' => (int) $row['id'],
+                    'name' => $row['name'],
+                    'category' => $row['category'] ?? 'General',
+                    'price' => (float) $row['price'],
+                    'stock_qty' => (int) $row['stock_qty'],
+                    'status' => $row['status'],
+                    'created_at' => new \DateTimeImmutable((string) $row['created_at']),
+                ], $rows);
+            } else {
+                $headers = ['id', 'name', 'charged_per', 'price', 'description', 'status', 'created_at'];
+                $mapped = array_map(static fn (array $row): array => [
+                    'id' => (int) $row['id'],
+                    'name' => $row['name'],
+                    'charged_per' => $row['charged_per'] ?? 'Page',
+                    'price' => (float) $row['price'],
+                    'description' => $row['description'] ?? '',
+                    'status' => $row['status'],
+                    'created_at' => new \DateTimeImmutable((string) $row['created_at']),
+                ], $rows);
+            }
+
+            $path = \App\Libraries\Excel\ExcelWriter::write(ucfirst($kind), $headers, $mapped);
+
+            return $this->downloadTempFile($path, $kind . '-' . date('Ymd-His') . '.xlsx');
+        });
+    }
+
+    public function templateExcel()
+    {
+        $catalog = $this->catalog();
+        $kind = $catalog['type'] === 'product' ? 'products' : 'services';
+
+        return $this->dispatchDownload(function ($userId, $businessId) use ($catalog, $kind) {
+            if ($catalog['type'] === 'product') {
+                $headers = ['name', 'category', 'price', 'stock_qty', 'status'];
+                $example = ['name' => 'EXAMPLE Ballpen', 'category' => 'Writing', 'price' => 25, 'stock_qty' => 100, 'status' => 'active'];
+                $instructions = [
+                    'Products import template. Row 1 is the header row - keep it.',
+                    'Required: name, price. Optional: category (default General), stock_qty (default 0), status (active/inactive).',
+                    'Delete the EXAMPLE row before importing, or preview will show it as a new product named EXAMPLE Ballpen.',
+                    'Duplicate names: the import dialog lets you skip, update, or create duplicates. Default is update.',
+                    'Prices may include the peso sign or commas. Dates are not used in this file.',
+                ];
+            } else {
+                $headers = ['name', 'charged_per', 'price', 'description', 'status'];
+                $example = ['name' => 'EXAMPLE Photocopy', 'charged_per' => 'Page', 'price' => 5, 'description' => 'Example service - delete this row', 'status' => 'active'];
+                $instructions = [
+                    'Services import template. Row 1 is the header row - keep it.',
+                    'Required: name, price. Optional: charged_per (default Page), description, status (active/inactive).',
+                    'Delete the EXAMPLE row before importing, or preview will show it as a new service named EXAMPLE Photocopy.',
+                    'Duplicate names: the import dialog lets you skip, update, or create duplicates. Default is update.',
+                ];
+            }
+            $path = \App\Libraries\Excel\ExcelWriter::template($kind, $headers, $example, $instructions);
+
+            return $this->downloadTempFile($path, 'template-' . $kind . '.xlsx');
+        });
     }
 
     private function validatedItem(array $catalog, array $body): array

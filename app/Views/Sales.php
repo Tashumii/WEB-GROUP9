@@ -46,6 +46,11 @@ include APPPATH . 'Views/includes/header.php';
             </div>
         </div>
 
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            <button type="button" class="btn btn-pill" data-excel-for="sales" data-bs-toggle="modal" data-bs-target="#excelImportModal"><i class="fa-solid fa-file-import me-1"></i>Import historical sales</button>
+            <button type="button" class="btn btn-pill" data-excel-for="sales" id="exportSalesBtn" title="Exports the current filter view"><i class="fa-solid fa-file-export me-1"></i>Export current view</button>
+        </div>
+
     </div>
 </section>
 
@@ -93,6 +98,8 @@ include APPPATH . 'Views/includes/header.php';
         <div id="emptyState" class="text-center text-muted py-4 d-none">No sales found for these filters.</div>
     </div>
 </section>
+
+<?php $excelKind = 'sales'; include APPPATH . 'Views/includes/excel_import_modal.php'; ?>
 
 <script>
 (function () {
@@ -161,14 +168,18 @@ include APPPATH . 'Views/includes/header.php';
         els.empty.classList.toggle('d-none', rows.length > 0);
     }
 
-    function loadSales() {
+    function currentParams() {
         var params = {};
         if (els.dateFrom.value) params.date_from = els.dateFrom.value;
         if (els.dateTo.value) params.date_to = els.dateTo.value;
         if (els.type.value !== 'all') params.type = els.type.value;
         if (els.search.value.trim()) params.search = els.search.value.trim();
 
-        Api.get('sales', params).then(render).catch(function (err) {
+        return params;
+    }
+
+    function loadSales() {
+        Api.get('sales', currentParams()).then(render).catch(function (err) {
             els.body.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">' + escapeHtml(err.message) + '</td></tr>';
             els.empty.classList.add('d-none');
         });
@@ -212,6 +223,17 @@ include APPPATH . 'Views/includes/header.php';
     });
     els.type.addEventListener('change', loadSales);
     els.search.addEventListener('input', debounce(loadSales, 300));
+
+    var exportBtn = document.getElementById('exportSalesBtn');
+    if (exportBtn) exportBtn.addEventListener('click', function () {
+        Api.download('sales/export', currentParams(), 'sales-history.xlsx').then(function () {
+            window.showToast && window.showToast('Sales history exported.');
+        }).catch(function (err) {
+            els.body.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-4">' + escapeHtml(err.message || 'Export failed.') + '</td></tr>';
+            els.empty.classList.add('d-none');
+        });
+    });
+    window.addEventListener('excel-imported', function () { loadSales(); });
 
     loadSales();
 })();

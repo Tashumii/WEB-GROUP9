@@ -13,6 +13,7 @@
         "php": "^8.2",
         "bacon/bacon-qr-code": "^3.1",
         "codeigniter4/framework": "^4.7",
+        "phpoffice/phpspreadsheet": "^5.13",
         "pragmarx/google2fa": "^9.1"
     },
     "require-dev": {

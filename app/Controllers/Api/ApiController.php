@@ -181,6 +181,149 @@ abstract class ApiController extends BaseController
         $this->auth->requireRole($businessId, ['owner', 'admin']);
     }
 
+    /**
+     * Shared auth/business preflight for non-JSON endpoints (file upload/download).
+     * Mirrors dispatch() steps without touching its JSON body handling.
+     *
+     * @return array{0: ?int, 1: ?int} [userId, businessId]
+     */
+    protected function apiPreflight(string $access = 'business', bool $allowPasswordChange = false, ?string $csrfToken = null, bool $checkCsrf = false): array
+    {
+        $this->addSecurityHeaders();
+        $this->db->query("SET time_zone = '+08:00'");
+        $this->auth->enforceApiRateLimit();
+
+        if ($checkCsrf && ! $this->auth->csrfTokenIsValid($csrfToken)) {
+            throw new ApiException('Invalid or expired CSRF token. Please refresh the page.', 419);
+        }
+
+        $userId = null;
+        if ($access !== 'public') {
+            $userId = $this->auth->requireUser();
+        }
+
+        $session = service('session');
+        if (! $allowPasswordChange && (int) ($session->get('must_change_password') ?? 0) === 1) {
+            throw new ApiException('You must change your password before continuing.', 403);
+        }
+
+        $businessId = null;
+        if (in_array($access, ['business', 'owner'], true)) {
+            $businessId = $this->auth->activeBusinessId();
+        }
+        if ($access === 'owner') {
+            $this->auth->requireRole((int) $businessId, ['owner']);
+        }
+
+        return [$userId, $businessId];
+    }
+
+    /**
+     * Multipart file upload endpoint. Callback receives
+     * ($userId, $businessId, ?UploadedFile $file, array $fields) and returns a Response.
+     */
+    protected function dispatchUpload(callable $callback, string $access = 'business')
+    {
+        try {
+            $csrf = $this->request->getHeaderLine('X-CSRF-Token') ?: (string) ($this->request->getPost('csrf_token') ?? '');
+            [$userId, $businessId] = $this->apiPreflight($access, false, $csrf, true);
+
+            if (! str_contains(strtolower($this->request->getHeaderLine('Content-Type')), 'multipart/form-data')) {
+                throw new ApiException('Content-Type must be multipart/form-data.', 415);
+            }
+            $length = (int) $this->request->getHeaderLine('Content-Length');
+            if ($length > 6291456) {
+                throw new ApiException('Request body is too large.', 413);
+            }
+
+            $callbackResult = $callback($userId, $businessId, $this->request->getFile('file'), $this->request->getPost() ?? []);
+
+            return $callbackResult;
+        } catch (ApiException $e) {
+            $reason = $e->status === 419 ? 'Page Expired' : '';
+
+            return $this->jsonError($e->getMessage(), $e->status, $reason);
+        } catch (Throwable $e) {
+            log_message('error', '[SalesTracker] {class}: {message} in {file}:{line}', [
+                'class' => get_class($e),
+                'message' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+
+            return $this->jsonError('A database error occurred. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * Binary download endpoint (GET, no CSRF — same as other API GETs).
+     * Callback must throw ApiExceptions before producing its Response.
+     */
+    protected function dispatchDownload(callable $callback, string $access = 'business')
+    {
+        try {
+            [$userId, $businessId] = $this->apiPreflight($access, false, null, false);
+
+            return $callback($userId, $businessId);
+        } catch (ApiException $e) {
+            $reason = $e->status === 419 ? 'Page Expired' : '';
+
+            return $this->jsonError($e->getMessage(), $e->status, $reason);
+        } catch (Throwable $e) {
+            log_message('error', '[SalesTracker] {class}: {message} in {file}:{line}', [
+                'class' => get_class($e),
+                'message' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+
+            return $this->jsonError('A database error occurred. Please try again later.', 500);
+        }
+    }
+
+    /**
+     * Validates an uploaded .xlsx file and returns its mapped rows.
+     *
+     * @return array{rows: list<array{row:int,data:array<string,mixed>}>, ignored: list<string>, detected: array<string,string>, header_row: int}
+     */
+    protected function readImportFile($file, string $kind, int $maxRows): array
+    {
+        if ($file === null) {
+            throw new ApiException('No file uploaded. Choose an .xlsx file first.', 400);
+        }
+        if (method_exists($file, 'isValid') && ! $file->isValid()) {
+            throw new ApiException('The uploaded file could not be received. Try again.', 400);
+        }
+        if ((int) $file->getSize() > 5242880) {
+            throw new ApiException('File is too large (max 5 MB).', 413);
+        }
+        if (strtolower((string) $file->getClientExtension()) !== 'xlsx') {
+            throw new ApiException('Please upload an .xlsx file. Save your spreadsheet as .xlsx and try again.', 400);
+        }
+
+        $result = \App\Libraries\Excel\ExcelReader::read($file->getTempName(), $kind);
+        if ($result['rows'] === []) {
+            throw new ApiException('No data rows found in this file.', 400);
+        }
+        if (count($result['rows']) > $maxRows) {
+            throw new ApiException('Too many rows (max ' . $maxRows . '). Split the file and import in parts.', 400);
+        }
+
+        return $result;
+    }
+
+    /** Sends a temp .xlsx file as a download and deletes it afterwards. */
+    protected function downloadTempFile(string $path, string $filename)
+    {
+        register_shutdown_function(static function () use ($path): void {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        });
+
+        return $this->response->download($path, $filename);
+    }
+
     private function addSecurityHeaders(): void
     {
         $this->response

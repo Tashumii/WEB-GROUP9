@@ -321,7 +321,10 @@ abstract class ApiController extends BaseController
             }
         });
 
-        return $this->response->download($path, $filename);
+        // CI4 download($filename, $data): a string $data arg is sent as the
+        // response body — passing the filename there downloads the filename
+        // text itself. Pass the file bytes as $data with the real filename.
+        return $this->response->download($filename, (string) file_get_contents($path), true);
     }
 
     private function addSecurityHeaders(): void

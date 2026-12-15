@@ -12,7 +12,7 @@ class SaleModel extends Model
     protected $returnType       = 'array';
     protected $useSoftDeletes   = false;
     protected $protectFields    = true;
-    protected $allowedFields    = ['business_id', 'recorded_by', 'item_type', 'item_id', 'quantity', 'unit_price', 'total', 'sold_at'];
+    protected $allowedFields    = ['business_id', 'recorded_by', 'item_type', 'item_id', 'quantity', 'unit_price', 'total', 'sold_at', 'source_ref', 'import_batch_id'];
 
     public function revenueSummary(int $businessId, string $dateFrom, string $dateTo): array
     {
@@ -89,13 +89,15 @@ class SaleModel extends Model
     {
         $builder = $this->db->table('sales s')
             ->select(
-                "s.id, s.business_id, s.item_type, s.item_id, s.quantity, s.unit_price, s.total, s.sold_at,
+                "s.id, s.business_id, s.item_type, s.item_id, s.quantity, s.unit_price, s.total, s.sold_at, s.recorded_by, s.source_ref,
+                 u.username AS recorded_by_name,
                  CASE WHEN s.item_type = 'product' THEN COALESCE(p.name, 'Unknown Product')
                       WHEN s.item_type = 'service' THEN COALESCE(sv.name, 'Unknown Service') ELSE 'Unknown' END AS item_name",
                 false
             )
             ->join('products p', "s.item_type = 'product' AND s.item_id = p.id AND p.business_id = s.business_id", 'left', false)
             ->join('services sv', "s.item_type = 'service' AND s.item_id = sv.id AND sv.business_id = s.business_id", 'left', false)
+            ->join('users u', 'u.id = s.recorded_by', 'left', false)
             ->where('s.business_id', $businessId);
 
         if ($range === 'today') {

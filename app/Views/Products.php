@@ -50,6 +50,8 @@ include APPPATH . 'Views/includes/header.php';
                         <input type="search" id="search" name="search" class="form-control ui-input border-start-0"
                             placeholder="Search by name or category…" aria-label="Search by name or category" autocomplete="off">
                     </div>
+                    <button type="button" class="btn btn-pill" data-excel-for="products" data-bs-toggle="modal" data-bs-target="#excelImportModal"><i class="fa-solid fa-file-import me-1"></i>Import</button>
+                    <button type="button" class="btn btn-pill" data-excel-for="products" id="exportProductsBtn"><i class="fa-solid fa-file-export me-1"></i>Export</button>
                 </div>
 
                 <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -166,6 +168,8 @@ include APPPATH . 'Views/includes/header.php';
         </div>
     </div>
 </div>
+
+<?php $excelKind = 'products'; include APPPATH . 'Views/includes/excel_import_modal.php'; ?>
 
 <script>
 (function () {
@@ -473,6 +477,18 @@ include APPPATH . 'Views/includes/header.php';
 
     els.search.addEventListener('input', applyFilters);
     els.catFilter.addEventListener('change', applyFilters);
+
+    var exportBtn = document.getElementById('exportProductsBtn');
+    if (exportBtn) exportBtn.addEventListener('click', function () {
+        var params = {};
+        if (els.search.value.trim()) params.search = els.search.value.trim();
+        var activePill = els.pills.querySelector('.btn-pill.active');
+        var status = activePill ? activePill.dataset.filter : 'all';
+        if (status && status !== 'all') params.status = status;
+        if (els.catFilter.value && els.catFilter.value !== 'all') params.category = els.catFilter.value;
+        Api.download('products/export', params, 'products.xlsx').catch(function (err) { showMessage(err.message || 'Export failed.', true); });
+    });
+    window.addEventListener('excel-imported', function () { loadProducts(); });
 
     loadProducts();
 })();
